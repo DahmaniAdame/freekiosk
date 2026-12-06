@@ -151,6 +151,23 @@ for x in (6,18): rect(g,x,0,x,5,Rg)
 for y,c in ((11,rgb('#4cd964')),(16,rgb('#3fa9ff')),(21,rgb('#ffd93b'))):
     rect(g,2,y-1,4,y+1,c); rect(g,7,y,21,y,Ln)
 icons['echo-schedule']=place(tile(rgb('#6a5fd8'),rgb('#463c9e')),g)
+# Sing Along: two beamed eighth notes (21x25)
+g={}; Nt=rgb('#ffffff'); Sh=rgb('#ffd1ec')
+rect(g,6,0,20,3,Nt)                                    # beam
+rect(g,5,0,6,20,Nt); rect(g,19,0,20,16,Nt)             # stems
+for x0,y0 in ((0,18),(14,14)):                          # note heads 7x7, sheen pixel
+    disc(g,x0,y0,7,Nt); g[(x0+1,y0+2)]=Sh
+icons['sing-along']=place(tile(rgb('#e0489a'),rgb('#9c2468')),g)
+# Paint by Number: square cut on the diagonal, numbered 1 and 2 (25x25)
+g={}; Ol,C1,C2,Dg=rgb('#2b2b3a'),rgb('#ffd93b'),rgb('#3fa9ff'),rgb('#2b2b3a')
+for y in range(25):
+    for x in range(25): g[(x,y)]=Ol if x in(0,24) or y in(0,24) or x==y else (C1 if x>y else C2)
+digits={'1':[".#.","##.",".#.",".#.","###"],'2':["##.","..#",".#.","#..","###"]}
+for d,(ox,oy) in (('1',(14,4)),('2',(5,13))):
+    for y,row in enumerate(digits[d]):
+        for x,ch in enumerate(row):
+            if ch=='#': rect(g,ox+2*x,oy+2*y,ox+2*x+1,oy+2*y+1,Dg)
+icons['paint-by-number']=place(tile(rgb('#f2ece0'),rgb('#b8ae9a')),g)
 out=sys.argv[1]
 for k,px in icons.items(): save(px,f'{out}/{k}.png')
 # contact sheet for review
