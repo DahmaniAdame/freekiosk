@@ -318,7 +318,13 @@ const ExternalAppOverlay: React.FC<ExternalAppOverlayProps> = ({
     resolveLabelsAndIcons();
   }, [homeScreenAppPackagesKey, externalAppPackage, homeScreenApps, isMultiAppMode]);
 
+  // Each launch restarts the app's task, so a child mashing a tile kept restarting it and
+  // the app never appeared. One launch per 3 s; later taps in that window are dropped.
+  const lastLaunchAtRef = useRef<number>(0);
   const handleAppPress = (item: ManagedApp) => {
+    const now = Date.now();
+    if (now - lastLaunchAtRef.current < 3000) return;
+    lastLaunchAtRef.current = now;
     if (onLaunchApp) {
       onLaunchApp(item.packageName, item.microAppId);
     }

@@ -2482,6 +2482,11 @@ const KioskScreen: React.FC<KioskScreenProps> = ({ navigation }) => {
 
       // The native flag is already set by OverlayService on a voluntary return.
       setAppCrashCount(0);
+
+      // Close All stops MicroAppStation. Asking for its catalog once the close has settled
+      // restarts it, and it loads its browser engine then, so the next tile tap skips the
+      // cold start.
+      setTimeout(() => { AppLauncherModule.getMicroApps().catch(() => {}); }, 2000);
     }
     // Note: Automatic relaunch is now handled by the AppState listener
   };
