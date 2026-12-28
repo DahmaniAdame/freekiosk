@@ -22,7 +22,12 @@ class AppLauncherModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     @ReactMethod
     fun launchExternalApp(packageName: String, promise: Promise) {
-        launchAllowedApp(packageName, null, promise)
+        // A micro-app with the id "netflix" or "disney" replaces that whole app on the grid.
+        val page = NetflixTitles.pageFor(packageName)
+            ?.let { MicroAppCatalog.find(reactApplicationContext, it) }
+            ?.takeIf { it.published }
+        if (page != null) launchAllowedApp(MicroAppCatalog.HOST_PACKAGE, page.id, promise)
+        else launchAllowedApp(packageName, null, promise)
     }
 
     /**

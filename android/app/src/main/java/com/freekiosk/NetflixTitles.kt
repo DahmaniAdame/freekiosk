@@ -71,6 +71,13 @@ object NetflixTitles {
             .setPackage(NetflixChildFilter.PACKAGE)
     }
 
+    /** Id of the micro-app that lists only the approved titles of this app. */
+    fun pageFor(packageName: String): String? = when (packageName) {
+        NetflixChildFilter.PACKAGE -> "netflix"
+        DisneyTitles.PACKAGE -> "disney"
+        else -> null
+    }
+
     /** True when the grid offers Netflix titles but not the whole Netflix app. */
     fun isPlayerOnly(managedAppsJson: String): Boolean = try {
         val apps = JSONArray(managedAppsJson)

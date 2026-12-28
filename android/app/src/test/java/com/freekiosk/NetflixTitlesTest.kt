@@ -23,4 +23,11 @@ class NetflixTitlesTest {
         assertNull(NetflixTitles.parseInfo(page.replace("nflxso.net/", "nflxso.net.evil.com/"))!!.posterUrl)
         assertNull(NetflixTitles.parseInfo("<html></html>"))
     }
+
+    @Test
+    fun onlyTheStreamingAppsHaveAPage() {
+        assertEquals("netflix", NetflixTitles.pageFor(NetflixChildFilter.PACKAGE))
+        assertEquals("disney", NetflixTitles.pageFor(DisneyTitles.PACKAGE))
+        assertEquals(null, NetflixTitles.pageFor("com.example.game"))
+    }
 }
