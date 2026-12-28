@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Picker and PIN prompt copied from Disney+ 26.23.1 on a Galaxy Tab S8+; the other shapes come from its layout files. */
+/** Shapes copied from Disney+ 26.23.1 and 26.13.0; the older one has no mainActivityRoot. */
 class DisneyScreenRulesTest {
     private val screen = ScreenBox(0, 0, 2800, 1752)
 
@@ -19,7 +19,7 @@ class DisneyScreenRulesTest {
     fun pickerHidesOnlyProfileManagement() {
         val add = ScreenBox(1298, 595, 1502, 853)
         val edit = ScreenBox(2507, 0, 2791, 117)
-        val picker = node("mainActivityRoot", children = arrayOf(
+        val picker = node("mainActivityContent", children = arrayOf(
             node("actionButton", box = edit),
             node("profilesContent", children = arrayOf(
                 node(desc = "Access Eilaf's profile", box = ScreenBox(1447, 239, 1651, 561)),
@@ -33,7 +33,7 @@ class DisneyScreenRulesTest {
 
     @Test
     fun otherPagesAreHidden() {
-        val home = node("mainActivityRoot", children = arrayOf(node("collectionRecyclerView")))
+        val home = node("mainActivityContent", children = arrayOf(node("collectionRecyclerView")))
         assertEquals(false, DisneyScreenRules.isPlayer(home))
         assertFalse(verdict(home).allowed)
         assertEquals(listOf(screen), verdict(home).screen.covers)
@@ -42,7 +42,7 @@ class DisneyScreenRulesTest {
     @Test
     fun pinPromptHidesOnlyForgotPin() {
         val forgot = ScreenBox(51, 881, 2749, 929)
-        val pin = node("mainActivityRoot", children = arrayOf(node("profilesContent", children = arrayOf(
+        val pin = node("mainActivityContent", children = arrayOf(node("profilesContent", children = arrayOf(
             node("enterPinRootView", children = arrayOf(node("enterPinForgotPinBtn", box = forgot))),
         ))))
         assertTrue(verdict(pin).allowed)
