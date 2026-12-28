@@ -40,6 +40,30 @@ interface StatusBarProps {
   onNavHome?: () => void;
 }
 
+export const getBatteryIconName = (level: number, charging: boolean) => {
+  if (charging) {
+    return 'battery-charging';
+  }
+
+  if (level <= 10) {
+    return 'battery-alert';
+  }
+
+  if (level <= 25) {
+    return 'battery-20';
+  }
+
+  if (level <= 50) {
+    return 'battery-50';
+  }
+
+  if (level <= 75) {
+    return 'battery-80';
+  }
+
+  return 'battery';
+};
+
 const StatusBar: React.FC<StatusBarProps> = ({
   showBattery = true,
   showWifi = true,
@@ -124,30 +148,6 @@ const StatusBar: React.FC<StatusBarProps> = ({
     icon: isLightTheme ? '#1F2937' : '#FFFFFF',
     connected: '#22C55E',
     disconnected: '#EF4444',
-  };
-
-  const getBatteryIconName = (level: number, charging: boolean) => {
-    if (charging) {
-      return 'battery-charging';
-    }
-
-    if (level <= 10) {
-      return 'battery-alert';
-    }
-
-    if (level <= 25) {
-      return 'battery-20';
-    }
-
-    if (level <= 50) {
-      return 'battery-50';
-    }
-
-    if (level <= 75) {
-      return 'battery-80';
-    }
-
-    return 'battery';
   };
 
   const getVolumeIconName = (volume: number) => {
