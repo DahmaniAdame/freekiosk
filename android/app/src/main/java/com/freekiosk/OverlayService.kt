@@ -2110,6 +2110,11 @@ class OverlayService : Service() {
         // Relaunch only the authenticated active package and only while strict Device Owner
         // lock task is already active. Any uncertainty fails closed to FreeKiosk home.
         val targetPackage = lockedPackage
+        // The film was closed: go back to the grid instead of starting it again.
+        if (targetPackage == NetflixChildFilter.PACKAGE && NetflixTitles.session?.settled == true) {
+            closeCurrentAppAndReturnHome()
+            return
+        }
         if (targetPackage != null &&
             KioskForegroundGuard.canRelaunchActiveExternalPackage(this, targetPackage)) {
             try {

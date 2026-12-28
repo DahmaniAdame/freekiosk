@@ -1,10 +1,12 @@
 package com.freekiosk
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
@@ -19,6 +21,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlin.math.abs
 
 /** Applies [NetflixScreenRules] to the live Netflix screen with accessibility overlays. */
@@ -34,7 +37,13 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         private const val LEAVE_INTERVAL_MS = 700L
         private const val SETTING_TTL_MS = 5000L
         private const val CLOSE_BUTTON_DP = 40
+        private const val CLOSE_BUTTON_SIZE_DP = 32
         private const val MAX_NODES = 2000
+        private const val PLAYER_ACTIVITY = "com.netflix.mediaclient.ui.player.PlayerActivity"
+        private const val START_LIMIT_MS = 15_000L
+        private const val PLAYER_CLOSED_MS = 500L
+        private const val PROFILE_CHANGE_MS = 4000L
+        private const val SHEET_STILL_MS = 250L
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -45,12 +54,23 @@ class NetflixChildFilter(private val service: AccessibilityService) {
     private var enabled = true
     private var enabledReadAt = 0L
     private var lastLeaveAt = 0L
+    private var playerOnly = false
+    private var sheetCovers = emptyList<ScreenBox>()
+    private var sheetStillSince = 0L
+    private var lastSession: NetflixTitles.Session? = null
+    private val activityNames = HashMap<String, Boolean>()
+    @Volatile private var inPlayer = false
     @Volatile private var scroller: AccessibilityNodeInfo? = null
     @Volatile private var trackUntil = 0L
     @Volatile private var stopped = false
     private val scan = Runnable { runScan() }
 
     fun onEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName == PACKAGE) {
+            // Only a head start for covering: Android merges close events, so some never arrive.
+            val name = event.className?.toString().orEmpty()
+            if (activityNames.getOrPut(name) { isNetflixActivity(name) } && name != PLAYER_ACTIVITY) inPlayer = false
+        }
         if (event.packageName == PACKAGE ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -75,17 +95,24 @@ class NetflixChildFilter(private val service: AccessibilityService) {
 
     private fun runScan() {
         worker.removeCallbacks(scan)
-        val root = if (isEnabled()) {
+        val filterOn = isEnabled()
+        val session = playerOnlySession()
+        val root = if (filterOn || session != null) {
             // The node cache is only refreshed by those batched events.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
             netflixRoot()
         } else {
             null
         }
+        if (root == null && session != null && !otherAppShowing()) {
+            // Netflix is swapping pages: keep the cover, or its next page shows for a moment.
+            worker.postDelayed(scan, SCAN_DELAY_MS)
+            return
+        }
         if (root == null) {
             main.post { show(emptyList()) }
             // Between two Netflix pages there is briefly no window; the next page may send no more events.
-            if (enabled && SystemClock.uptimeMillis() < trackUntil) worker.postDelayed(scan, WINDOW_WAIT_MS)
+            if ((filterOn || session != null) && SystemClock.uptimeMillis() < trackUntil) worker.postDelayed(scan, WINDOW_WAIT_MS)
             return
         }
         // Slow polling covers screens that change without an event reaching the service.
@@ -94,13 +121,24 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         val verdict = try {
             val budget = intArrayOf(MAX_NODES)
             val reserve = (CLOSE_BUTTON_DP * service.resources.displayMetrics.density).toInt()
-            NetflixScreenRules.evaluate(snapshot(root, budget, deep = !tracking), reserve)
+            val full = screenBox()
+            val screen = if (session == null) snapshot(root, budget, deep = !tracking) else ScreenNode(
+                // A dialog over the player is its own window, so look at all of Netflix's windows.
+                id = "", text = "", description = "", bounds = full,
+                children = service.windows.mapNotNull { it.root }.filter { it.packageName == PACKAGE }
+                    .map { snapshot(it, budget, deep = !tracking) },
+            )
+            if (session == null) NetflixScreenRules.evaluate(screen, reserve)
+            else playerOnlyVerdict(session, screen, reserve, full)
         } catch (error: Exception) {
             Log.w(TAG, "Netflix screen changed during the scan: ${error.message}")
             return
         }
         scroller = verdict.scroller?.source
-        main.post { show(verdict.covers) }
+        val covers = if (session == null) verdict.covers else NetflixScreenRules.keepCloseButton(
+            verdict.covers, screenBox(), (CLOSE_BUTTON_SIZE_DP * service.resources.displayMetrics.density).toInt(),
+        )
+        main.post { show(covers) }
         val now = SystemClock.uptimeMillis()
         if (verdict.leave && now - lastLeaveAt >= LEAVE_INTERVAL_MS) {
             lastLeaveAt = now
@@ -109,6 +147,77 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             if (!clicked) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             Log.i(TAG, "Left a blocked Netflix page (${if (clicked) "button" else "back"})")
         }
+    }
+
+    /** The current launch of an approved title, or null when Netflix is used as a normal app. */
+    private fun playerOnlySession(): NetflixTitles.Session? {
+        if (KioskForegroundGuard.getActiveKioskPackage(service) != PACKAGE) return null
+        // After a FreeKiosk restart the launch is unknown, but the grid still says titles only.
+        if (NetflixTitles.session == null && playerOnly) NetflixTitles.session = NetflixTitles.Session(false)
+        val session = NetflixTitles.session
+        if (session !== lastSession) {
+            lastSession = session
+            inPlayer = false
+        }
+        return session
+    }
+
+    private fun playerOnlyVerdict(
+        session: NetflixTitles.Session,
+        root: ScreenNode<AccessibilityNodeInfo>,
+        reserve: Int,
+        full: ScreenBox,
+    ): ScreenVerdict<AccessibilityNodeInfo> {
+        val now = SystemClock.uptimeMillis()
+        NetflixScreenRules.isPlayer(root)?.let { inPlayer = it }
+        val verdict = NetflixScreenRules.evaluatePlayerOnly(
+            root, inPlayer, session.switching, full, reserve,
+        )
+        if (verdict.allowed) {
+            session.blockedSince = 0L
+            if (inPlayer || session.switching) session.settled = true
+            if (!verdict.sheet) return verdict.screen
+            if (verdict.screen.covers != sheetCovers) {
+                sheetCovers = verdict.screen.covers
+                sheetStillSince = now
+            }
+            // The sheet slides in: moving covers would show the page beside it.
+            return if (now - sheetStillSince >= SHEET_STILL_MS) verdict.screen else ScreenVerdict(listOf(full))
+        }
+        if (session.blockedSince == 0L) session.blockedSince = now
+        if (!session.settled && verdict.next != null && now - lastLeaveAt >= LEAVE_INTERVAL_MS) {
+            lastLeaveAt = now
+            verdict.next.source?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val limit = when {
+            !session.settled -> START_LIMIT_MS
+            session.switching -> PROFILE_CHANGE_MS
+            else -> PLAYER_CLOSED_MS
+        }
+        if (now - session.blockedSince >= limit) {
+            session.blockedSince = now
+            Log.i(TAG, "Returning from Netflix to the grid (settled=${session.settled})")
+            OverlayService.closeActiveChildFromSafetyOverlay()
+        }
+        return verdict.screen
+    }
+
+    private fun screenBox(): ScreenBox {
+        val size = Point()
+        @Suppress("DEPRECATION")
+        (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealSize(size)
+        return ScreenBox(0, 0, size.x, size.y)
+    }
+
+    private fun isNetflixActivity(name: String): Boolean = try {
+        service.packageManager.getActivityInfo(ComponentName(PACKAGE, name), 0)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun otherAppShowing(): Boolean = service.windows.any {
+        it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName != null
     }
 
     private fun netflixRoot(): AccessibilityNodeInfo? =
@@ -141,6 +250,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             selected = node.isSelected,
             children = children,
             source = node,
+            password = node.isPassword,
         )
     }
 
@@ -159,6 +269,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             // Keep the last known choice, so a busy database cannot switch the filter off.
             Log.w(TAG, "Could not read the filter setting: ${error.message}")
         }
+        playerOnly = KioskForegroundGuard.isNetflixPlayerOnly(service)
         enabledReadAt = now
         return enabled
     }
@@ -168,16 +279,17 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         if (wanted == shown) return
         val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try {
-            while (covers.size > wanted.size) windowManager.removeViewImmediate(covers.removeAt(covers.lastIndex))
-            wanted.forEachIndexed { index, box ->
-                if (index < covers.size) {
-                    windowManager.updateViewLayout(covers[index], layoutFor(box))
-                } else {
-                    val cover = createCover()
-                    windowManager.addView(cover, layoutFor(box))
-                    covers += cover
-                }
+            // Add before moving and move before removing, so nothing is uncovered in between.
+            val existing = covers.size
+            wanted.drop(existing).forEach { box ->
+                val cover = createCover()
+                windowManager.addView(cover, layoutFor(box))
+                covers += cover
             }
+            wanted.take(existing).forEachIndexed { index, box ->
+                windowManager.updateViewLayout(covers[index], layoutFor(box))
+            }
+            while (covers.size > wanted.size) windowManager.removeViewImmediate(covers.removeAt(covers.lastIndex))
             shown = wanted
         } catch (error: Exception) {
             Log.e(TAG, "Could not cover Netflix content: ${error.message}")

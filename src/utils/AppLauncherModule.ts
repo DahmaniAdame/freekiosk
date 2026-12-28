@@ -26,6 +26,8 @@ interface IAppLauncherModule {
   launchMicroApp(packageName: string, microAppId: string): Promise<boolean>;
   /** Micro-apps offered by MicroAppStation; empty when it is not installed */
   getMicroApps(): Promise<MicroAppInfo[]>;
+  /** Name of a Netflix title; rejects when the id does not exist or Netflix is unreachable */
+  getNetflixTitleName(titleId: string): Promise<string>;
   getMicroAppIcon(packageName: string, microAppId: string, size: number): Promise<string>;
   isAppInstalled(packageName: string): Promise<boolean>;
   getInstalledApps(): Promise<AppInfo[]>;

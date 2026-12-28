@@ -199,8 +199,12 @@ object KioskForegroundGuard {
             ?.takeIf { packageName == activeKioskPackage }
             ?.let { return Intent(it) }
         if (MicroAppCatalog.isHostPackage(packageName)) return null
+        if (packageName == NetflixChildFilter.PACKAGE && isNetflixPlayerOnly(context)) return null
         return context.packageManager.getLaunchIntentForPackage(packageName)
     }
+
+    fun isNetflixPlayerOnly(context: Context): Boolean =
+        NetflixTitles.isPlayerOnly(readStorageValue(context, "@kiosk_managed_apps", "[]"))
 
     fun getActiveKioskPackage(context: Context): String? {
         clearLegacyPersistedState(context)
