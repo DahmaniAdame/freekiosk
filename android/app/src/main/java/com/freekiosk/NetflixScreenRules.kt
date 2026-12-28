@@ -87,13 +87,16 @@ object NetflixScreenRules {
 
     fun <T> playerState(root: ScreenNode<T>): PlayerState<T> {
         val nodes = root.all().toList()
+        val countdown = nodes.any { it.id == "PostPlaySeasonRenewal" }
         return PlayerState(
             loading = nodes.any { it.id == "loadingIndicatorTestTag" },
             title = nodes.firstOrNull { it.id == "playerTopBarTitleTestTag" }
                 ?.all()?.map { it.label() }?.firstOrNull { it.isNotEmpty() },
-            offersOther = nodes.any { it.id == "PostPlaySeasonRenewal" },
-            credits = nodes.firstOrNull { it.id == "WatchCreditsButtonTestTag" }
-                ?.let { button -> button.all().firstOrNull { it.clickable } },
+            offersOther = countdown,
+            // Without the button, a tap on the picture is what brings the credits back.
+            credits = if (!countdown) null else
+                nodes.firstOrNull { it.id == "WatchCreditsButtonTestTag" }?.all()?.firstOrNull { it.clickable }
+                    ?: nodes.firstOrNull { it.id == "playerTappableContainerTestTag" && it.clickable },
         )
     }
 
@@ -101,7 +104,10 @@ object NetflixScreenRules {
     fun <T> isPlayer(root: ScreenNode<T>): Boolean? {
         val nodes = root.all().toList()
         return when {
-            nodes.any { isEndScreen(it.id) || it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
+            nodes.any { isEndScreen(it.id) } -> false
+            // The credits screen has buttons such as My List, like the pages below.
+            nodes.any { it.id == "PostPlaySeasonRenewal" } -> true
+            nodes.any { it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
                 it.id == "lolomo_scrollable_column" || it.description == "My List" || it.description == "More Like This" } -> false
             nodes.any { it.id == "playerTappableContainerTestTag" || it.id == "playPauseButtonTestTag" || it.description == "Video Player" } -> true
             else -> null

@@ -245,7 +245,8 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         }
         if (now - session.blockedSince >= limit) {
             session.blockedSince = now
-            Log.i(TAG, "Leaving ${session.packageName} (settled=${session.settled}, micro-app=${session.returnTo != null})")
+            Log.i(TAG, "Leaving ${session.packageName} (settled=${session.settled}, micro-app=${session.returnTo != null}) at " +
+                root.all().map { it.id.ifEmpty { it.description } }.filter { it.any(Char::isLetter) }.distinct().take(12).joinToString())
             OverlayService.leaveNetflixTitle()
         }
         return verdict.screen
@@ -263,7 +264,8 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         val now = SystemClock.uptimeMillis()
         if (state.credits != null && now - lastLeaveAt >= LEAVE_INTERVAL_MS) {
             lastLeaveAt = now
-            state.credits.source?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            val clicked = state.credits.source?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            Log.i(TAG, "Asked for the credits (${state.credits.id}, $clicked)")
         }
         val title = state.title ?: return false
         val first = session.title ?: title.also { session.title = it }

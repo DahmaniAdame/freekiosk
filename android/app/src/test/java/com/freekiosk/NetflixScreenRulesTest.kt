@@ -180,7 +180,7 @@ class NetflixScreenRulesTest {
     @Test
     fun creditsStayOpenAndTheirButtonIsFound() {
         val credits = node(children = arrayOf(node("playPauseButtonTestTag"), node("PostPlaySeasonRenewal", children = arrayOf(
-            node("WatchCreditsButtonTestTag", click = true),
+            node("WatchCreditsButtonTestTag", click = true), node(desc = "My List"),
         ))))
         assertEquals(true, NetflixScreenRules.isPlayer(credits))
         val state = NetflixScreenRules.playerState(credits)
