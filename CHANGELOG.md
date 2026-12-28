@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The Netflix and Disney+ tiles open a micro-app with the id `netflix` or `disney` when MicroAppStation has one, so they show approved titles only.
 - Netflix and Disney+ titles start behind a silent loading screen that goes away once the video plays. The credits now run; a title is closed when another film starts that the micro-app did not list in its link (`?allowed=<name>`, repeatable).
 - The home grid shows the time and battery at the top centre. Both change only every 15 minutes, on the quarter hour; the time is rounded down.
 - Micro-app pages can open a Disney+ title with a `freekiosk://disney/<title id>` link, the id being the one in the title's `disneyplus.com/browse/entity-<id>` address. Only the player, the profile picker and the PIN prompt are shown; the end of the film returns to the micro-app. Requires a Disney+ tile on the home grid.
