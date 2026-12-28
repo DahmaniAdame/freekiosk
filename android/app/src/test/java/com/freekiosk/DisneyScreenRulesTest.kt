@@ -57,13 +57,18 @@ class DisneyScreenRulesTest {
     }
 
     @Test
-    fun playerIsAllowedUntilTheSuggestions() {
+    fun creditsStayOpenAndNameTheSuggestedFilm() {
         val film = node("playbackRootView", children = arrayOf(node("videoView")))
         assertEquals(true, DisneyScreenRules.isPlayer(film))
         assertTrue(verdict(film, inPlayer = true).allowed)
-        for (id in listOf("upNextContainer", "up_next_title_text", "upNextLiteButton", "playbackEndedOverlay")) {
-            assertEquals(id, false, DisneyScreenRules.isPlayer(node("playbackRootView", children = arrayOf(node(id)))))
-        }
+        fun credits(header: String) = node("playbackRootView", children = arrayOf(
+            node("up_next_header_text", desc = header), node("up_next_title_text", desc = "Coco"),
+        ))
+        assertEquals(true, DisneyScreenRules.isPlayer(credits("YOU MAY ALSO LIKE")))
+        assertEquals("Coco", DisneyScreenRules.suggestion(credits("YOU MAY ALSO LIKE")))
+        assertEquals(null, DisneyScreenRules.suggestion(credits("NEXT EPISODE")))
+        assertEquals(false, DisneyScreenRules.isPlayer(node("playbackRootView", children = arrayOf(node("playbackEndedOverlay")))))
+        assertTrue(DisneyScreenRules.playerState(node(children = arrayOf(node("progressBar")))).loading)
         assertEquals(null, DisneyScreenRules.isPlayer(node("content_title")))
     }
 

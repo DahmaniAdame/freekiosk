@@ -17,27 +17,41 @@ object DisneyTitles {
 /**
  * Hides everything in Disney+ except the player, the profile picker and the profile PIN prompt.
  * Ids read from the live screens of Disney+ 26.13.0 (player, film end) and 26.23.1 (player,
- * picker, PIN prompt); the upNextLite and overlay ids only come from the layout files.
+ * picker, PIN prompt); upNextLiteButton, progressBar and the overlay only come from the layout files.
  */
 object DisneyScreenRules {
     private val player = setOf("playbackRootView", "playbackRoot")
-    private val endScreen = setOf(
-        "upNextContainer", "upNextLiteButton", "upNextLiteAdvanced", "upNextLiteMetadata",
-        "postPlayPivotTrayCta", "playbackEndedOverlay",
-    )
+    private val playSuggestion = setOf("up_next_progress_image", "up_next_image", "upNextLiteButton")
+    // shortcut: "You may also like" is matched in English, add the text for other languages.
+    private val otherFilm = Regex("also like", RegexOption.IGNORE_CASE)
     // shortcut: the picker's tiles have no ids and are matched in English, add labels for other languages.
     private val profileTile = Regex("^Access .* profile$", RegexOption.IGNORE_CASE)
     private val addProfile = Regex("^Add Profile$", RegexOption.IGNORE_CASE)
     private val blockedButtons = setOf("actionButton", "enterPinForgotPinBtn")
 
-    /** shortcut: the next episode counts as an end screen too, tell them apart once a series was seen live. */
-    private fun isEndScreen(id: String) = id in endScreen || id.startsWith("up_next_")
+    fun isSuggestionButton(id: String): Boolean = id in playSuggestion
 
-    /** True on the player, false on Disney+'s other pages and the suggestions after a film, null when unknown. */
+    /** Name of the other film offered during the credits; null for the next episode of a series. */
+    fun <T> suggestion(root: ScreenNode<T>): String? {
+        val nodes = root.all().toList()
+        if (nodes.none { it.id == "up_next_header_text" && otherFilm.containsMatchIn(it.label()) }) return null
+        return nodes.firstOrNull { it.id == "up_next_title_text" }?.label()
+    }
+
+    fun <T> playerState(root: ScreenNode<T>): PlayerState<T> {
+        val nodes = root.all().toList()
+        return PlayerState(
+            loading = nodes.any { it.id == "progressBar" },
+            title = nodes.firstOrNull { it.id == "seekBarTitle" }?.label()?.ifEmpty { null },
+            offersOther = suggestion(root) != null,
+        )
+    }
+
+    /** True on the player and its credits, false on Disney+'s other pages, null when unknown. */
     fun <T> isPlayer(root: ScreenNode<T>): Boolean? {
         val ids = root.all().map { it.id }.toSet()
         return when {
-            "mainActivityContent" in ids || ids.any(::isEndScreen) -> false
+            "mainActivityContent" in ids || "playbackEndedOverlay" in ids -> false
             ids.any { it in player } -> true
             else -> null
         }

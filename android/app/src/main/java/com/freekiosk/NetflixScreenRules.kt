@@ -41,6 +41,17 @@ class PlayerOnlyVerdict<T>(
 )
 
 /**
+ * What the player shows. [title]: the film's name, only while the controls are up.
+ * [credits]: button that lets the credits run instead of the next video. [offersOther]: another film is offered.
+ */
+class PlayerState<T>(
+    val loading: Boolean,
+    val title: String?,
+    val offersOther: Boolean,
+    val credits: ScreenNode<T>? = null,
+)
+
+/**
  * Decides which parts of Netflix a child must not reach: clips, games, trailers/behind the scenes,
  * and profile management. Choosing another profile stays possible.
  *
@@ -70,14 +81,33 @@ object NetflixScreenRules {
     private val headerButton = Regex("^View and manage (downloads|notifications)")
     private val leaveButton = Regex("^(Navigate up|Cancel)$", RegexOption.IGNORE_CASE)
 
-    /** Netflix's suggestions after a film, shown inside the player. The next episode of a series is fine. */
-    private fun isEndScreen(id: String) = id.startsWith("PostPlay") && "Episod" !in id
+    /** Previews of other films, which start by themselves after the credits. The countdown during the credits is not one. */
+    private fun isEndScreen(id: String) =
+        id.startsWith("PostPlay") && "Episod" !in id && id != "PostPlaySeasonRenewal"
+
+    fun <T> playerState(root: ScreenNode<T>): PlayerState<T> {
+        val nodes = root.all().toList()
+        val countdown = nodes.any { it.id == "PostPlaySeasonRenewal" }
+        return PlayerState(
+            loading = nodes.any { it.id == "loadingIndicatorTestTag" },
+            title = nodes.firstOrNull { it.id == "playerTopBarTitleTestTag" }
+                ?.all()?.map { it.label() }?.firstOrNull { it.isNotEmpty() },
+            offersOther = countdown,
+            // Without the button, a tap on the picture is what brings the credits back.
+            credits = if (!countdown) null else
+                nodes.firstOrNull { it.id == "WatchCreditsButtonTestTag" }?.all()?.firstOrNull { it.clickable }
+                    ?: nodes.firstOrNull { it.id == "playerTappableContainerTestTag" && it.clickable },
+        )
+    }
 
     /** True on the player, false on a page to browse or the suggestions after a film, null when it shows neither (loading, or a menu over the player). */
     fun <T> isPlayer(root: ScreenNode<T>): Boolean? {
         val nodes = root.all().toList()
         return when {
-            nodes.any { isEndScreen(it.id) || it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
+            nodes.any { isEndScreen(it.id) } -> false
+            // The credits screen has buttons such as My List, like the pages below.
+            nodes.any { it.id == "PostPlaySeasonRenewal" } -> true
+            nodes.any { it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
                 it.id == "lolomo_scrollable_column" || it.description == "My List" || it.description == "More Like This" } -> false
             nodes.any { it.id == "playerTappableContainerTestTag" || it.id == "playPauseButtonTestTag" || it.description == "Video Player" } -> true
             else -> null

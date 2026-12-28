@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
 import android.text.Html
 import android.util.Base64
 import org.json.JSONArray
@@ -29,17 +30,35 @@ object NetflixTitles {
      * One launch. [settled]: the player or profile sheet has been reached.
      * [returnTo]: the micro-app that opened the title, null when it was the grid.
      * [packageName]: the app that plays it, Netflix or Disney+.
+     * [allowed]: names of the other titles the micro-app offers; any other film is closed.
+     * [ready]: the video is playing, so the loading screen and the mute are gone.
      */
     class Session(
         val switching: Boolean,
         val returnTo: Intent? = null,
         val packageName: String = NetflixChildFilter.PACKAGE,
+        allowed: List<String> = emptyList(),
     ) {
+        private val allowed = allowed.map(::plain).toSet()
+        val startedAt = SystemClock.uptimeMillis()
+        @Volatile var ready = false
+        @Volatile var title: String? = null
+        @Volatile var otherOffered = false
         @Volatile var settled = false
         @Volatile var blockedSince = 0L
+
+        fun allows(name: String): Boolean = plain(name) in allowed
     }
 
+    /** Names differ in punctuation and case between a title's web page and the player. */
+    fun plain(name: String): String = name.lowercase().filter(Char::isLetterOrDigit)
+
+    @Volatile var onSession: (() -> Unit)? = null
     @Volatile var session: Session? = null
+        set(value) {
+            field = value
+            onSession?.invoke()
+        }
 
     data class Info(val name: String, val posterUrl: String?)
 
