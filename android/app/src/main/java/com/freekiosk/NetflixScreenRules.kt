@@ -14,6 +14,7 @@ class ScreenNode<T>(
     val selected: Boolean = false,
     val children: List<ScreenNode<T>> = emptyList(),
     val source: T? = null,
+    val password: Boolean = false,
 ) {
     fun all(): Sequence<ScreenNode<T>> = sequence {
         yield(this@ScreenNode)
@@ -29,6 +30,14 @@ class ScreenVerdict<T>(
     val leave: Boolean = false,
     val exit: ScreenNode<T>? = null,
     val scroller: ScreenNode<T>? = null,
+)
+
+/** [allowed]: something the child may use is showing. [next]: button leading to the profile sheet. */
+class PlayerOnlyVerdict<T>(
+    val screen: ScreenVerdict<T>,
+    val allowed: Boolean,
+    val next: ScreenNode<T>?,
+    val sheet: Boolean = false,
 )
 
 /**
@@ -60,6 +69,63 @@ object NetflixScreenRules {
     private const val MAX_TITLE_LENGTH = 80
     private val headerButton = Regex("^View and manage (downloads|notifications)")
     private val leaveButton = Regex("^(Navigate up|Cancel)$", RegexOption.IGNORE_CASE)
+
+    /** True on the player, false on a page to browse, null when it shows neither (loading, or a menu over the player). */
+    fun <T> isPlayer(root: ScreenNode<T>): Boolean? {
+        val nodes = root.all().toList()
+        return when {
+            nodes.any { it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
+                it.id == "lolomo_scrollable_column" || it.description == "My List" || it.description == "More Like This" } -> false
+            nodes.any { it.id == "playerTappableContainerTestTag" || it.id == "playPauseButtonTestTag" || it.description == "Video Player" } -> true
+            else -> null
+        }
+    }
+
+    /** Leaves the bottom-right [size] square free for FreeKiosk's own close button. */
+    fun keepCloseButton(covers: List<ScreenBox>, screen: ScreenBox, size: Int): List<ScreenBox> =
+        covers.flatMap { box ->
+            val left = screen.right - size
+            val top = screen.bottom - size
+            if (box.right <= left || box.bottom <= top) listOf(box)
+            else listOf(box.copy(bottom = top), box.copy(top = maxOf(box.top, top), right = left)).filterNot { it.isEmpty }
+        }
+
+    /**
+     * Player-only mode: hides the whole screen except the player, the profile picker, the
+     * profile sheet (only when it was asked for) and the profile PIN prompt.
+     */
+    fun <T> evaluatePlayerOnly(
+        root: ScreenNode<T>,
+        inPlayer: Boolean,
+        switching: Boolean,
+        screen: ScreenBox,
+        bottomReserve: Int,
+    ): PlayerOnlyVerdict<T> {
+        val nodes = root.all().toList()
+        val pin = nodes.any { it.password }
+        val gate = nodes.any { it.id.startsWith("promo_profile_gate_") }
+        val regular = evaluate(root, bottomReserve)
+        if (inPlayer || pin || gate) return PlayerOnlyVerdict(regular, true, null)
+        val profiles = nodes.filter { it.id == "current_profile" || it.id == "other_profile" }.map { it.bounds }
+        if (switching && profiles.isNotEmpty()) {
+            val left = profiles.minOf { it.left }
+            val top = profiles.minOf { it.top }
+            val right = profiles.maxOf { it.right }
+            val bottom = profiles.maxOf { it.bottom }
+            val around = listOf(
+                ScreenBox(screen.left, screen.top, screen.right, top),
+                ScreenBox(screen.left, bottom, screen.right, screen.bottom),
+                ScreenBox(screen.left, top, left, bottom),
+                ScreenBox(right, top, screen.right, bottom),
+            ).filter { it.right > it.left && it.bottom > it.top }
+            return PlayerOnlyVerdict(ScreenVerdict(around + regular.covers, regular.leave, regular.exit, null), true, null, sheet = true)
+        }
+        // shortcut: the profile button is found by its English label, add labels for other languages.
+        val next = if (!switching) null else
+            nodes.firstOrNull { it.clickable && it.description.startsWith("Change or manage the profile") }
+                ?: nodes.firstOrNull { it.id == "tab_bar_item_MyNetflix" && !it.selected }
+        return PlayerOnlyVerdict(ScreenVerdict(listOf(screen), false, null, null), false, next)
+    }
 
     fun <T> evaluate(root: ScreenNode<T>, bottomReserve: Int): ScreenVerdict<T> {
         val nodes = root.all().toList()

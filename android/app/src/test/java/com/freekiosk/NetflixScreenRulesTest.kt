@@ -119,4 +119,59 @@ class NetflixScreenRulesTest {
         assertTrue(ScreenBox(0, 1300, 1752, 2720) in open.covers)
         assertFalse(open.leave)
     }
+
+    private val screen = ScreenBox(0, 0, 1752, 2800)
+
+    private fun playerOnly(inPlayer: Boolean, switching: Boolean, vararg children: ScreenNode<Unit>) =
+        NetflixScreenRules.evaluatePlayerOnly(node(children = children), inPlayer, switching, screen, 80)
+
+    @Test
+    fun playerOnlyHidesEveryPageButThePlayerPickerAndPin() {
+        val home = node("lolomo_scrollable_column", children = arrayOf(title("Animal Toons", 100)))
+        val blocked = playerOnly(false, false, home, node("tab_bar_item_MyNetflix", click = true))
+        assertFalse(blocked.allowed)
+        assertEquals(listOf(screen), blocked.screen.covers)
+        assertEquals(null, blocked.next)
+
+        assertTrue(playerOnly(true, false, node(desc = "Video Player")).allowed)
+        assertTrue(playerOnly(false, false, node("promo_profile_gate_profile")).allowed)
+        val pin = ScreenNode<Unit>("", "----", "", screen, password = true)
+        assertTrue(playerOnly(false, false, pin).allowed)
+    }
+
+    @Test
+    fun switchingProfileOpensTheSheetAndShowsOnlyIt() {
+        val tab = node("tab_bar_item_MyNetflix", click = true)
+        assertEquals("tab_bar_item_MyNetflix", playerOnly(false, true, tab).next?.id)
+        val button = node(desc = "Change or manage the profile. ", click = true)
+        assertTrue(playerOnly(false, true, tab, button).next!!.description.startsWith("Change"))
+
+        val profile = node("other_profile", left = 100, top = 200, right = 300, bottom = 400, click = true)
+        val sheet = playerOnly(false, true, profile)
+        assertTrue(sheet.allowed)
+        assertEquals(
+            listOf(ScreenBox(0, 0, 1752, 200), ScreenBox(0, 400, 1752, 2800),
+                ScreenBox(0, 200, 100, 400), ScreenBox(300, 200, 1752, 400)),
+            sheet.screen.covers,
+        )
+        assertFalse(playerOnly(false, false, profile).allowed)
+    }
+
+    @Test
+    fun fullCoverLeavesTheCloseButtonFree() {
+        assertEquals(
+            listOf(ScreenBox(0, 0, 1752, 2740), ScreenBox(0, 2740, 1692, 2800)),
+            NetflixScreenRules.keepCloseButton(listOf(screen), screen, 60),
+        )
+        val away = ScreenBox(0, 0, 100, 100)
+        assertEquals(listOf(away), NetflixScreenRules.keepCloseButton(listOf(away), screen, 60))
+    }
+
+    @Test
+    fun recognisesThePlayerByItsContent() {
+        fun of(vararg children: ScreenNode<Unit>) = NetflixScreenRules.isPlayer(node(children = children))
+        assertEquals(true, of(node("playerTappableContainerTestTag")))
+        assertEquals(false, of(node("playerTappableContainerTestTag"), node("tab_bar_item_Home")))
+        assertEquals(null, of(node(text = "Loading")))
+    }
 }

@@ -1,4 +1,4 @@
-import { createManagedApp, createMicroApp, getManagedAppKey, isMicroApp, getCustomIcon } from '../src/types/managedApps';
+import { createManagedApp, createMicroApp, getManagedAppKey, isMicroApp, getCustomIcon, parseNetflixTitleId } from '../src/types/managedApps';
 
 describe('managed micro-apps', () => {
   it('keys micro-apps that share a host package independently', () => {
@@ -31,5 +31,19 @@ describe('custom grid icons', () => {
     expect(getCustomIcon({ iconDataUri: 'https://example.com/a.png' })).toBeUndefined();
     expect(getCustomIcon({ iconDataUri: 'data:image/svg+xml;base64,PHN2Zz4=' })).toBeUndefined();
     expect(getCustomIcon({})).toBeUndefined();
+  });
+});
+
+describe('Netflix links', () => {
+  it.each([
+    ['80049832', '80049832'],
+    ['https://www.netflix.com/title/80049832?s=a&trkid=1', '80049832'],
+    ['https://www.netflix.com/fi-en/title/80049832', '80049832'],
+    ['https://www.netflix.com/watch/70126574', '70126574'],
+    ['https://www.netflix.com/browse?jbv=70126574', '70126574'],
+    ['https://www.netflix.com/browse', null],
+    ['https://example.com/title/80049832', null],
+  ])('reads the title id from %s', (link, id) => {
+    expect(parseNetflixTitleId(link)).toBe(id);
   });
 });

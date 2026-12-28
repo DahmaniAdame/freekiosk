@@ -32,8 +32,10 @@ class AppLauncherModule(reactContext: ReactApplicationContext) : ReactContextBas
      */
     @ReactMethod
     fun launchMicroApp(packageName: String, microAppId: String, promise: Promise) {
-        if (!MicroAppCatalog.isHostPackage(packageName) || !MicroAppCatalog.isValidId(microAppId)) {
-            promise.reject("INVALID_MICRO_APP", "Not a MicroAppStation micro-app: $packageName/$microAppId")
+        val valid = NetflixTitles.isTile(packageName, microAppId) ||
+            (MicroAppCatalog.isHostPackage(packageName) && MicroAppCatalog.isValidId(microAppId))
+        if (!valid) {
+            promise.reject("INVALID_MICRO_APP", "Not a micro-app or Netflix title: $packageName/$microAppId")
             return
         }
         launchAllowedApp(packageName, microAppId, promise)
@@ -62,8 +64,11 @@ class AppLauncherModule(reactContext: ReactApplicationContext) : ReactContextBas
             // A tap on an auto-disabled app waits for the reinstall that re-enables it.
             AutoDisabledAppRepair.awaitRepair(packageName)
             val pm = reactApplicationContext.packageManager
-            val microAppIntent = microAppId?.let { MicroAppCatalog.launchIntent(packageName, it) }
-            if (microAppId != null) {
+            val microAppIntent = microAppId?.let {
+                if (packageName == NetflixChildFilter.PACKAGE) NetflixTitles.launchIntent(it)
+                else MicroAppCatalog.launchIntent(packageName, it)
+            }
+            if (microAppId != null && MicroAppCatalog.isHostPackage(packageName)) {
                 // The host silently finishes for an unpublished or deleted micro-app, which
                 // would bounce straight back and spin the relaunch watchdog.
                 val entry = MicroAppCatalog.find(reactApplicationContext, microAppId)
@@ -295,6 +300,9 @@ class AppLauncherModule(reactContext: ReactApplicationContext) : ReactContextBas
                     packageName,
                     microAppIntent,
                 )
+                NetflixTitles.session = microAppId
+                    ?.takeIf { packageName == NetflixChildFilter.PACKAGE }
+                    ?.let { NetflixTitles.Session(switching = it == NetflixTitles.PROFILES_ID) }
                 MainActivity.blockAutoRelaunch = false
                 KioskForegroundGuard.noteAllowedForeground(reactApplicationContext, packageName)
                 BlockingOverlayManager.getInstance(reactApplicationContext)
@@ -495,12 +503,33 @@ class AppLauncherModule(reactContext: ReactApplicationContext) : ReactContextBas
         }
     }
 
+    /** Name of a Netflix title from its public page; also confirms that the id exists. */
+    @ReactMethod
+    fun getNetflixTitleName(titleId: String, promise: Promise) {
+        executor.execute {
+            try {
+                val info = NetflixTitles.fetchInfo(titleId)
+                if (info != null) promise.resolve(info.name)
+                else promise.reject("NETFLIX_TITLE_NOT_FOUND", "Netflix has no title $titleId")
+            } catch (e: Exception) {
+                promise.reject("NETFLIX_TITLE_NOT_FOUND", "Could not read Netflix title $titleId: ${e.message}")
+            }
+        }
+    }
+
     @ReactMethod
     fun getMicroAppIcon(packageName: String, microAppId: String, size: Int, promise: Promise) {
         executor.execute {
-            val icon = if (MicroAppCatalog.isHostPackage(packageName)) {
-                MicroAppCatalog.iconDataUri(reactApplicationContext, microAppId, size)
-            } else {
+            val icon = try {
+                when {
+                    MicroAppCatalog.isHostPackage(packageName) ->
+                        MicroAppCatalog.iconDataUri(reactApplicationContext, microAppId, size)
+                    packageName == NetflixChildFilter.PACKAGE ->
+                        NetflixTitles.posterDataUri(reactApplicationContext, microAppId)
+                    else -> null
+                }
+            } catch (e: Exception) {
+                DebugLog.d("AppLauncherModule", "No icon for $microAppId: ${e.message}")
                 null
             }
             if (icon != null) {

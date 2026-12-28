@@ -99,6 +99,19 @@ export function createMicroApp(
   };
 }
 
+export const NETFLIX_PACKAGE = 'com.netflix.mediaclient';
+/** Entry id of the tile that opens Netflix's profile chooser. */
+export const NETFLIX_PROFILES_ID = 'profiles';
+
+/** Title id from a Netflix link (/title/123, /watch/123, ?jbv=123) or a bare id, else null. */
+export function parseNetflixTitleId(input: string): string | null {
+  const text = input.trim();
+  const match = /^(\d{5,12})$/.exec(text)
+    ?? /netflix\.com\/(?:[^\s?#]*\/)?(?:title|watch)\/(\d{5,12})(?!\d)/.exec(text)
+    ?? /netflix\.com\/[^\s]*[?&]jbv=(\d{5,12})(?!\d)/.exec(text);
+  return match ? match[1] : null;
+}
+
 /**
  * Validate a package name format
  */

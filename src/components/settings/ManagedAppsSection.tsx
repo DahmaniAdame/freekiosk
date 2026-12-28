@@ -25,6 +25,9 @@ import {
   createMicroApp,
   getManagedAppKey,
   isMicroApp,
+  NETFLIX_PACKAGE,
+  NETFLIX_PROFILES_ID,
+  parseNetflixTitleId,
 } from '../../types/managedApps';
 import { AppGroup, createAppGroup } from '../../types/appGroups';
 import {
@@ -60,6 +63,8 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
   const [microApps, setMicroApps] = useState<MicroAppInfo[]>([]);
   const [showAllPackages, setShowAllPackages] = useState(false);
   const [loadingApps, setLoadingApps] = useState(false);
+  const [netflixLink, setNetflixLink] = useState('');
+  const [addingNetflix, setAddingNetflix] = useState(false);
   const [groupPicker, setGroupPicker] = useState<
     { kind: 'app'; appKey: string } | { kind: 'parent'; groupId: string } | null
   >(null);
@@ -136,6 +141,33 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
     });
     onManagedAppsChange([...managedApps, newApp]);
     setShowAppPicker(false);
+  }, [managedApps, onManagedAppsChange]);
+
+  const handleAddNetflix = useCallback(async (titleId: string | null) => {
+    if (!titleId) {
+      Alert.alert('Netflix link not recognised', 'Paste a link such as https://www.netflix.com/title/80049832');
+      return;
+    }
+    const key = getManagedAppKey({ packageName: NETFLIX_PACKAGE, microAppId: titleId });
+    if (managedApps.some(app => getManagedAppKey(app) === key)) {
+      Alert.alert('Already added', 'This Netflix title is already in the list.');
+      return;
+    }
+    setAddingNetflix(true);
+    try {
+      const name = titleId === NETFLIX_PROFILES_ID
+        ? 'Switch profile'
+        : await AppLauncherModule.getNetflixTitleName(titleId);
+      onManagedAppsChange([...managedApps, createMicroApp(NETFLIX_PACKAGE, titleId, name, {
+        displayOrder: nextAppOrder(managedApps, null),
+      })]);
+      setNetflixLink('');
+      setShowAppPicker(false);
+    } catch {
+      Alert.alert('Title not added', 'Netflix did not return this title. Check the link and the internet connection.');
+    } finally {
+      setAddingNetflix(false);
+    }
   }, [managedApps, onManagedAppsChange]);
 
   const handleAssignGroup = useCallback((appKey: string, groupId: string | null) => {
@@ -318,12 +350,14 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
               <Text style={[styles.appName, styles.appNameFlexible]} numberOfLines={1}>{app.displayName}</Text>
               {microApp && (
                 <View style={styles.microAppBadge}>
-                  <Text style={styles.microAppBadgeText}>micro-app</Text>
+                  <Text style={styles.microAppBadgeText}>{app.packageName === NETFLIX_PACKAGE ? 'Netflix' : 'micro-app'}</Text>
                 </View>
               )}
             </View>
             <Text style={styles.appPackage} numberOfLines={1}>
-              {microApp ? `MicroAppStation · ${app.packageName}` : app.packageName}
+              {!microApp ? app.packageName
+                : app.packageName === NETFLIX_PACKAGE ? `Netflix · ${app.microAppId}`
+                : `MicroAppStation · ${app.packageName}`}
             </Text>
           </View>
           {showHomeScreenToggle && app.showOnHomeScreen && (
@@ -552,6 +586,34 @@ const ManagedAppsSection: React.FC<ManagedAppsSectionProps> = ({
                 trackColor={{ false: Colors.border, true: Colors.primary + '66' }}
                 thumbColor={showAllPackages ? Colors.primary : '#ccc'}
               />
+            </View>
+            <View style={styles.netflixAdd}>
+              <Text style={styles.toggleLabelActive}>Netflix title</Text>
+              <Text style={styles.toggleHint}>
+                Opens straight in the player. Without a tile for the Netflix app itself, the rest of Netflix stays hidden.
+              </Text>
+              <View style={styles.netflixAddRow}>
+                <TextInput
+                  style={styles.netflixInput}
+                  value={netflixLink}
+                  onChangeText={setNetflixLink}
+                  placeholder="https://www.netflix.com/title/…"
+                  placeholderTextColor={Colors.textDisabled}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="Netflix link"
+                />
+                <TouchableOpacity
+                  style={styles.addGroupButton}
+                  disabled={addingNetflix}
+                  onPress={() => handleAddNetflix(parseNetflixTitleId(netflixLink))}
+                >
+                  <Text style={styles.addGroupButtonText}>{addingNetflix ? 'Adding…' : 'Add title'}</Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity disabled={addingNetflix} onPress={() => handleAddNetflix(NETFLIX_PROFILES_ID)}>
+                <Text style={styles.changeLink}>Add a "Switch profile" tile</Text>
+              </TouchableOpacity>
             </View>
             <FlatList
               data={installedApps}
@@ -1152,6 +1214,25 @@ const styles = StyleSheet.create({
   pickerIconTextService: {
     color: Colors.textSecondary,
     fontSize: 18,
+  },
+  netflixAdd: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  netflixAddRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  netflixInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    color: Colors.textPrimary,
   },
   showAllToggle: {
     flexDirection: 'row',
