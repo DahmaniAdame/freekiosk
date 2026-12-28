@@ -1,6 +1,7 @@
 package com.freekiosk
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -24,7 +25,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlin.math.abs
 
-/** Applies [NetflixScreenRules] to the live Netflix screen with accessibility overlays. */
+/**
+ * Applies [NetflixScreenRules] to the live Netflix screen with accessibility overlays, and
+ * [DisneyScreenRules] to a Disney+ title opened from a micro-app page.
+ */
 class NetflixChildFilter(private val service: AccessibilityService) {
     companion object {
         const val PACKAGE = "com.netflix.mediaclient"
@@ -58,6 +62,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
     private var sheetCovers = emptyList<ScreenBox>()
     private var sheetStillSince = 0L
     private var lastSession: NetflixTitles.Session? = null
+    private var readsLayout = false
     private val activityNames = HashMap<String, Boolean>()
     @Volatile private var inPlayer = false
     @Volatile private var scroller: AccessibilityNodeInfo? = null
@@ -71,7 +76,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             val name = event.className?.toString().orEmpty()
             if (activityNames.getOrPut(name) { isNetflixActivity(name) } && name != PLAYER_ACTIVITY) inPlayer = false
         }
-        if (event.packageName == PACKAGE ||
+        if (event.packageName == PACKAGE || event.packageName == NetflixTitles.session?.packageName ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         ) {
@@ -97,10 +102,12 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         worker.removeCallbacks(scan)
         val filterOn = isEnabled()
         val session = playerOnlySession()
+        val target = session?.packageName ?: PACKAGE
+        readLayout(target == DisneyTitles.PACKAGE)
         val root = if (filterOn || session != null) {
             // The node cache is only refreshed by those batched events.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
-            netflixRoot()
+            appRoot(target)
         } else {
             null
         }
@@ -125,7 +132,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             val screen = if (session == null) snapshot(root, budget, deep = !tracking) else ScreenNode(
                 // A dialog over the player is its own window, so look at all of Netflix's windows.
                 id = "", text = "", description = "", bounds = full,
-                children = service.windows.mapNotNull { it.root }.filter { it.packageName == PACKAGE }
+                children = service.windows.mapNotNull { it.root }.filter { it.packageName == target }
                     .map { snapshot(it, budget, deep = !tracking) },
             )
             if (session == null) NetflixScreenRules.evaluate(screen, reserve)
@@ -151,10 +158,10 @@ class NetflixChildFilter(private val service: AccessibilityService) {
 
     /** The current launch of an approved title, or null when Netflix is used as a normal app. */
     private fun playerOnlySession(): NetflixTitles.Session? {
-        if (KioskForegroundGuard.getActiveKioskPackage(service) != PACKAGE) return null
+        val active = KioskForegroundGuard.getActiveKioskPackage(service)
         // After a FreeKiosk restart the launch is unknown, but the grid still says titles only.
-        if (NetflixTitles.session == null && playerOnly) NetflixTitles.session = NetflixTitles.Session(false)
-        val session = NetflixTitles.session
+        if (active == PACKAGE && NetflixTitles.session == null && playerOnly) NetflixTitles.session = NetflixTitles.Session(false)
+        val session = NetflixTitles.session?.takeIf { it.packageName == active } ?: return null
         if (session !== lastSession) {
             lastSession = session
             inPlayer = false
@@ -169,10 +176,10 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         full: ScreenBox,
     ): ScreenVerdict<AccessibilityNodeInfo> {
         val now = SystemClock.uptimeMillis()
-        NetflixScreenRules.isPlayer(root)?.let { inPlayer = it }
-        val verdict = NetflixScreenRules.evaluatePlayerOnly(
-            root, inPlayer, session.switching, full, reserve,
-        )
+        val disney = session.packageName == DisneyTitles.PACKAGE
+        (if (disney) DisneyScreenRules.isPlayer(root) else NetflixScreenRules.isPlayer(root))?.let { inPlayer = it }
+        val verdict = if (disney) DisneyScreenRules.evaluatePlayerOnly(root, inPlayer, full)
+        else NetflixScreenRules.evaluatePlayerOnly(root, inPlayer, session.switching, full, reserve)
         if (verdict.allowed) {
             session.blockedSince = 0L
             if (inPlayer || session.switching) session.settled = true
@@ -196,7 +203,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         }
         if (now - session.blockedSince >= limit) {
             session.blockedSince = now
-            Log.i(TAG, "Leaving Netflix (settled=${session.settled}, micro-app=${session.returnTo != null})")
+            Log.i(TAG, "Leaving ${session.packageName} (settled=${session.settled}, micro-app=${session.returnTo != null})")
             OverlayService.leaveNetflixTitle()
         }
         return verdict.screen
@@ -220,10 +227,20 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName != null
     }
 
-    private fun netflixRoot(): AccessibilityNodeInfo? =
+    private fun appRoot(packageName: String): AccessibilityNodeInfo? =
         service.windows.firstNotNullOfOrNull { window ->
-            window.root?.takeIf { it.packageName == PACKAGE }
+            window.root?.takeIf { it.packageName == packageName }
         }
+
+    /** Disney+'s player is told by plain layout views, which Android leaves out unless asked. */
+    private fun readLayout(wanted: Boolean) {
+        if (wanted == readsLayout) return
+        val info = service.serviceInfo ?: return
+        val flag = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        info.flags = if (wanted) info.flags or flag else info.flags and flag.inv()
+        service.serviceInfo = info
+        readsLayout = wanted
+    }
 
     /** While tracking a scroll, film tiles are not opened: their type is in their own tag. */
     private fun snapshot(

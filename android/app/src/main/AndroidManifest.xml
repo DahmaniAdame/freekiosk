@@ -112,7 +112,7 @@
         </intent-filter>
       </activity>
 
-      <!-- Netflix titles opened from a micro-app page such as Homeflix -->
+      <!-- Netflix and Disney+ titles opened from a micro-app page such as Homeflix -->
       <activity
         android:name=".NetflixLinkActivity"
         android:theme="@android:style/Theme.NoDisplay"
@@ -124,6 +124,7 @@
             <category android:name="android.intent.category.DEFAULT" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="freekiosk" android:host="netflix" />
+            <data android:scheme="freekiosk" android:host="disney" />
         </intent-filter>
       </activity>
 
