@@ -212,6 +212,33 @@ class OverlayService : Service() {
             return true
         }
 
+        /** Opens an approved title for the micro-app on screen, and only for that. */
+        fun openNetflixTitle(context: Context, titleId: String): Boolean {
+            val service = instance ?: return false
+            val host = service.lockedPackage ?: return false
+            if (titleId == NetflixTitles.PROFILES_ID ||
+                !NetflixTitles.isTile(NetflixChildFilter.PACKAGE, titleId) ||
+                !MicroAppCatalog.isHostPackage(host) ||
+                NetflixChildFilter.PACKAGE !in KioskForegroundGuard.getUserFacingPackages(context) ||
+                !KioskForegroundGuard.canRelaunchActiveExternalPackage(context, host)) return false
+            val returnTo = KioskForegroundGuard.getRelaunchIntent(context, host) ?: return false
+            KioskForegroundGuard.restoreConfiguredChildAppVisibility(context, NetflixChildFilter.PACKAGE)
+            // Like a grid tap: the allowlist holds only the apps opened so far.
+            val policy = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val admin = ComponentName(context, DeviceAdminReceiver::class.java)
+            val allowed = policy.getLockTaskPackages(admin)
+            if (NetflixChildFilter.PACKAGE !in allowed) policy.setLockTaskPackages(admin, allowed + NetflixChildFilter.PACKAGE)
+            val title = NetflixTitles.launchIntent(titleId)
+            return service.switchChild(title, NetflixTitles.Session(false, returnTo), Intent.FLAG_ACTIVITY_CLEAR_TASK) ||
+                service.switchChild(returnTo, null).let { false }
+        }
+
+        /** After a title: back to the micro-app that opened it, else to the grid. */
+        fun leaveNetflixTitle() {
+            val service = instance ?: return
+            Handler(Looper.getMainLooper()).post { service.leaveNetflixTitle() }
+        }
+
         fun recordAdminTapFromSafetyOverlay(): Boolean {
             val service = instance ?: return false
             if (service.lockedPackage.isNullOrBlank()) return false
@@ -1650,6 +1677,30 @@ class OverlayService : Service() {
         }
     }
 
+    /** Hands the locked session from one child app to another without passing by the grid. */
+    private fun switchChild(launch: Intent, session: NetflixTitles.Session?, flags: Int = 0): Boolean {
+        val target = launch.`package` ?: return false
+        KioskForegroundGuard.authorizeKioskLaunch(this, target, launch)
+        if (!KioskForegroundGuard.canRelaunchActiveExternalPackage(this, target)) return false
+        NetflixTitles.session = session
+        lockedPackage = target
+        BlockingOverlayManager.getInstance(this).setForegroundPackage(target)
+        startForegroundMonitoring()
+        return try {
+            KioskTaskLauncher.launch(this, Intent(launch).addFlags(flags))
+            true
+        } catch (error: Exception) {
+            DebugLog.errorProduction("OverlayService", "Could not open $target: ${error.message}")
+            false
+        }
+    }
+
+    private fun leaveNetflixTitle() {
+        if (lockedPackage != NetflixChildFilter.PACKAGE) return
+        val returnTo = NetflixTitles.session?.returnTo
+        if (returnTo == null || !switchChild(returnTo, null)) closeCurrentAppAndReturnHome()
+    }
+
     private fun closeCurrentAppAndReturnHome() {
         val targetPackage = lockedPackage?.takeIf { it != packageName }
         val allowedPackagesToClose =
@@ -1890,6 +1941,12 @@ class OverlayService : Service() {
                 return
             }
 
+            // The film closed and uncovered the micro-app that opened it.
+            if (topPackage == NetflixTitles.session?.returnTo?.`package` && NetflixTitles.session?.settled == true) {
+                leaveNetflixTitle()
+                return
+            }
+
             // Android Back can finish a whitelisted child task and reveal FreeKiosk even
             // in Device Owner lock task. That is not an authorized close: the close overlay
             // clears lockedPackage before returning home. Restore the selected app so the
@@ -2110,9 +2167,9 @@ class OverlayService : Service() {
         // Relaunch only the authenticated active package and only while strict Device Owner
         // lock task is already active. Any uncertainty fails closed to FreeKiosk home.
         val targetPackage = lockedPackage
-        // The film was closed: go back to the grid instead of starting it again.
+        // The film was closed: go back instead of starting it again.
         if (targetPackage == NetflixChildFilter.PACKAGE && NetflixTitles.session?.settled == true) {
-            closeCurrentAppAndReturnHome()
+            leaveNetflixTitle()
             return
         }
         if (targetPackage != null &&

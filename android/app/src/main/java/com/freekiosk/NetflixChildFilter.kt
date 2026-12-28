@@ -196,8 +196,8 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         }
         if (now - session.blockedSince >= limit) {
             session.blockedSince = now
-            Log.i(TAG, "Returning from Netflix to the grid (settled=${session.settled})")
-            OverlayService.closeActiveChildFromSafetyOverlay()
+            Log.i(TAG, "Leaving Netflix (settled=${session.settled}, micro-app=${session.returnTo != null})")
+            OverlayService.leaveNetflixTitle()
         }
         return verdict.screen
     }

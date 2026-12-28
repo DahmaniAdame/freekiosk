@@ -112,6 +112,21 @@
         </intent-filter>
       </activity>
 
+      <!-- Netflix titles opened from a micro-app page such as Homeflix -->
+      <activity
+        android:name=".NetflixLinkActivity"
+        android:theme="@android:style/Theme.NoDisplay"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="freekiosk" android:host="netflix" />
+        </intent-filter>
+      </activity>
+
       <!-- BootLockActivity - Lightweight native lock screen shown immediately on boot (#98) -->
       <activity
         android:name=".BootLockActivity"
