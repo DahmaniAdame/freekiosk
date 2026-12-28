@@ -25,7 +25,8 @@ const HomeClock: React.FC = () => {
       setTime(label);
       SystemInfoModule?.getSystemInfo?.()
         .then((info: { battery?: { level: number; isCharging: boolean } }) => {
-          if (active && info?.battery) setBattery(info.battery);
+          // A wall screen has no battery and reports a negative level.
+          if (active && info?.battery && info.battery.level >= 0) setBattery(info.battery);
         })
         .catch((error: unknown) => console.warn('[HomeClock] Battery unavailable:', error));
     };
