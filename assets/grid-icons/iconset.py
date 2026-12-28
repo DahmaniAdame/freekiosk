@@ -168,6 +168,29 @@ for d,(ox,oy) in (('1',(14,4)),('2',(5,13))):
         for x,ch in enumerate(row):
             if ch=='#': rect(g,ox+2*x,oy+2*y,ox+2*x+1,oy+2*y+1,Dg)
 icons['paint-by-number']=place(tile(rgb('#f2ece0'),rgb('#b8ae9a')),g)
+# Switch profile: smiling face, 21 x 21
+g={}; disc(g,0,0,21,rgb('#ffcf4a')); K=rgb('#16324f')
+rect(g,5,6,7,9,K); rect(g,13,6,15,9,K)
+rect(g,4,12,5,13,K); rect(g,15,12,16,13,K); rect(g,5,14,7,15,K); rect(g,13,14,15,15,K); rect(g,7,16,13,17,K)
+icons['switch-profile']=place(tile(rgb('#2a7de1'),rgb('#174a8c')),g)
+# Spectrum Match: its four shapes, 9 x 9 each, 21 x 21 together
+g={}; disc(g,0,0,9,rgb('#e06a55'),rgb('#f6b9ac'))
+rect(g,12,0,20,8,rgb('#f2b84b')); g[(13,1)]=rgb('#fbe3b0')
+for y in range(9):
+    h=y//2; rect(g,4-h,12+y,4+h,12+y,rgb('#4a88ba'))
+    h=4-abs(4-y); rect(g,16-h,12+y,16+h,12+y,rgb('#8ecfe6'))
+icons['spectrum-match']=place(tile(rgb('#f6eedd'),rgb('#c9bb9c')),g)
+# Feelings Faces: smiling cat, 21 x 21
+g={}; F,K,E=rgb('#a9d8e8'),rgb('#163a42'),rgb('#6b7a1f')
+for y in range(6): rect(g,1,y,1+y,y,F); rect(g,19-y,y,19,y,F)
+for y in range(3,5): rect(g,2,y,y,y,E); rect(g,20-y,y,18,y,E)
+for y in range(16):
+    d=abs(y-7.5); i=0 if d<5 else 1 if d<6 else 2 if d<7 else 4
+    rect(g,i,5+y,20-i,5+y,F)
+rect(g,5,9,6,12,K); rect(g,14,9,15,12,K); g[(5,9)]=g[(14,9)]=W
+rect(g,9,13,11,13,rgb('#4a4fa0')); g[(10,14)]=rgb('#4a4fa0')
+rect(g,6,15,14,15,K); rect(g,7,16,13,16,K); rect(g,8,17,12,17,rgb('#e06a55')); rect(g,9,18,11,18,rgb('#e06a55'))
+icons['feelings-faces']=place(tile(rgb('#4a88ba'),rgb('#2c5a80')),g)
 out=sys.argv[1]
 for k,px in icons.items(): save(px,f'{out}/{k}.png')
 # contact sheet for review

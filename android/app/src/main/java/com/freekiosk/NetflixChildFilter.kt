@@ -22,7 +22,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ProgressBar
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -52,7 +51,6 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         private const val PROFILE_CHANGE_MS = 4000L
         private const val SHEET_STILL_MS = 250L
         private const val VIDEO_STILL_MS = 1000L
-        private const val SPINNER_DP = 72
         private const val PREFS = "title_start"
         private const val MUTED = "muted"
     }
@@ -220,6 +218,7 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             else if (inPlayer && !session.ready) {
                 val loading = (if (disney) DisneyScreenRules.playerState(root) else NetflixScreenRules.playerState(root)).loading
                 if (loading || videoSince == 0L) videoSince = now
+                if (!loading) main.post { covers.forEach { (it.getChildAt(0) as PixelLoaderView).finish() } }
                 session.ready = now - videoSince >= VIDEO_STILL_MS || now - session.startedAt >= 2 * START_LIMIT_MS
                 if (!session.ready) return ScreenVerdict(listOf(full))
                 setMuted(false)
@@ -398,12 +397,12 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             val existing = covers.size
             wanted.drop(existing).forEach { box ->
                 val cover = createCover()
-                showSpinner(cover, box)
+                showLoader(cover, box)
                 windowManager.addView(cover, layoutFor(box))
                 covers += cover
             }
             wanted.take(existing).forEachIndexed { index, box ->
-                showSpinner(covers[index], box)
+                showLoader(covers[index], box)
                 windowManager.updateViewLayout(covers[index], layoutFor(box))
             }
             while (covers.size > wanted.size) windowManager.removeViewImmediate(covers.removeAt(covers.lastIndex))
@@ -417,16 +416,20 @@ class NetflixChildFilter(private val service: AccessibilityService) {
     }
 
     /** Only a cover over the whole screen is a loading screen. */
-    private fun showSpinner(cover: FrameLayout, box: ScreenBox) {
+    private fun showLoader(cover: FrameLayout, box: ScreenBox) {
         val screen = screenBox()
         val whole = box.right - box.left == screen.right && (box.bottom - box.top) * 2 > screen.bottom
-        cover.getChildAt(0).visibility = if (whole) View.VISIBLE else View.GONE
+        val loader = cover.getChildAt(0) as PixelLoaderView
+        if (whole && loader.visibility != View.VISIBLE) {
+            val disney = NetflixTitles.session?.packageName == DisneyTitles.PACKAGE
+            loader.start(if (disney) R.drawable.loader_disney else R.drawable.loader_netflix)
+        }
+        loader.visibility = if (whole) View.VISIBLE else View.GONE
     }
 
     /** Swallows taps; a vertical drag still scrolls the Netflix feed behind it. */
     private fun createCover() = FrameLayout(service).apply {
-        val size = (SPINNER_DP * resources.displayMetrics.density).toInt()
-        addView(ProgressBar(service), FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        addView(PixelLoaderView(service).apply { visibility = View.GONE })
         setBackgroundColor(Color.BLACK)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         var downY = 0f
