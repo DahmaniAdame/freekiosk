@@ -213,15 +213,15 @@ class OverlayService : Service() {
         }
 
         /** Opens an approved title for the micro-app on screen, and only for that. */
-        fun openNetflixTitle(context: Context, titleId: String): Boolean =
+        fun openNetflixTitle(context: Context, titleId: String, allowed: List<String>): Boolean =
             titleId != NetflixTitles.PROFILES_ID && NetflixTitles.isTile(NetflixChildFilter.PACKAGE, titleId) &&
-                openTitle(context, NetflixTitles.launchIntent(titleId), NetflixChildFilter.PACKAGE)
+                openTitle(context, NetflixTitles.launchIntent(titleId), NetflixChildFilter.PACKAGE, allowed)
 
-        fun openDisneyTitle(context: Context, titleId: String): Boolean =
+        fun openDisneyTitle(context: Context, titleId: String, allowed: List<String>): Boolean =
             DisneyTitles.isTitle(titleId) &&
-                openTitle(context, DisneyTitles.launchIntent(titleId), DisneyTitles.PACKAGE)
+                openTitle(context, DisneyTitles.launchIntent(titleId), DisneyTitles.PACKAGE, allowed)
 
-        private fun openTitle(context: Context, title: Intent, player: String): Boolean {
+        private fun openTitle(context: Context, title: Intent, player: String, offered: List<String>): Boolean {
             val service = instance ?: return false
             val host = service.lockedPackage ?: return false
             if (!MicroAppCatalog.isHostPackage(host) ||
@@ -234,7 +234,7 @@ class OverlayService : Service() {
             val admin = ComponentName(context, DeviceAdminReceiver::class.java)
             val allowed = policy.getLockTaskPackages(admin)
             if (player !in allowed) policy.setLockTaskPackages(admin, allowed + player)
-            return service.switchChild(title, NetflixTitles.Session(false, returnTo, player), Intent.FLAG_ACTIVITY_CLEAR_TASK) ||
+            return service.switchChild(title, NetflixTitles.Session(false, returnTo, player, offered), Intent.FLAG_ACTIVITY_CLEAR_TASK) ||
                 service.switchChild(returnTo, null).let { false }
         }
 

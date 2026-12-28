@@ -41,6 +41,17 @@ class PlayerOnlyVerdict<T>(
 )
 
 /**
+ * What the player shows. [title]: the film's name, only while the controls are up.
+ * [credits]: button that lets the credits run instead of the next video. [offersOther]: another film is offered.
+ */
+class PlayerState<T>(
+    val loading: Boolean,
+    val title: String?,
+    val offersOther: Boolean,
+    val credits: ScreenNode<T>? = null,
+)
+
+/**
  * Decides which parts of Netflix a child must not reach: clips, games, trailers/behind the scenes,
  * and profile management. Choosing another profile stays possible.
  *
@@ -70,8 +81,21 @@ object NetflixScreenRules {
     private val headerButton = Regex("^View and manage (downloads|notifications)")
     private val leaveButton = Regex("^(Navigate up|Cancel)$", RegexOption.IGNORE_CASE)
 
-    /** Netflix's suggestions after a film, shown inside the player. The next episode of a series is fine. */
-    private fun isEndScreen(id: String) = id.startsWith("PostPlay") && "Episod" !in id
+    /** Previews of other films, which start by themselves after the credits. The countdown during the credits is not one. */
+    private fun isEndScreen(id: String) =
+        id.startsWith("PostPlay") && "Episod" !in id && id != "PostPlaySeasonRenewal"
+
+    fun <T> playerState(root: ScreenNode<T>): PlayerState<T> {
+        val nodes = root.all().toList()
+        return PlayerState(
+            loading = nodes.any { it.id == "loadingIndicatorTestTag" },
+            title = nodes.firstOrNull { it.id == "playerTopBarTitleTestTag" }
+                ?.all()?.map { it.label() }?.firstOrNull { it.isNotEmpty() },
+            offersOther = nodes.any { it.id == "PostPlaySeasonRenewal" },
+            credits = nodes.firstOrNull { it.id == "WatchCreditsButtonTestTag" }
+                ?.let { button -> button.all().firstOrNull { it.clickable } },
+        )
+    }
 
     /** True on the player, false on a page to browse or the suggestions after a film, null when it shows neither (loading, or a menu over the player). */
     fun <T> isPlayer(root: ScreenNode<T>): Boolean? {

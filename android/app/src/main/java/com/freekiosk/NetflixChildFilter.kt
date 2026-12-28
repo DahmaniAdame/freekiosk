@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -20,6 +21,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -48,12 +51,16 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         private const val PLAYER_CLOSED_MS = 500L
         private const val PROFILE_CHANGE_MS = 4000L
         private const val SHEET_STILL_MS = 250L
+        private const val VIDEO_STILL_MS = 1000L
+        private const val SPINNER_DP = 72
+        private const val PREFS = "title_start"
+        private const val MUTED = "muted"
     }
 
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("netflix-child-filter").apply { start() }
     private val worker = Handler(thread.looper)
-    private val covers = mutableListOf<View>()
+    private val covers = mutableListOf<FrameLayout>()
     private var shown = emptyList<ScreenBox>()
     private var enabled = true
     private var enabledReadAt = 0L
@@ -63,14 +70,29 @@ class NetflixChildFilter(private val service: AccessibilityService) {
     private var sheetStillSince = 0L
     private var lastSession: NetflixTitles.Session? = null
     private var readsLayout = false
+    private var videoSince = 0L
+    @Volatile private var suggestion: String? = null
     private val activityNames = HashMap<String, Boolean>()
     @Volatile private var inPlayer = false
     @Volatile private var scroller: AccessibilityNodeInfo? = null
     @Volatile private var trackUntil = 0L
     @Volatile private var stopped = false
     private val scan = Runnable { runScan() }
+    private val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val prefs = service.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    init {
+        // Cover and mute at once, before the app has a window or plays its jingle.
+        NetflixTitles.onSession = { worker.removeCallbacks(scan); worker.post(scan) }
+        // A mute left behind by a FreeKiosk restart is undone by the first scan.
+        worker.post(scan)
+    }
 
     fun onEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && event.packageName == DisneyTitles.PACKAGE) {
+            val id = event.source?.viewIdResourceName.orEmpty().substringAfter(":id/")
+            if (DisneyScreenRules.isSuggestionButton(id)) worker.post(::closeOtherFilm)
+        }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName == PACKAGE) {
             // Only a head start for covering: Android merges close events, so some never arrive.
             val name = event.className?.toString().orEmpty()
@@ -94,6 +116,8 @@ class NetflixChildFilter(private val service: AccessibilityService) {
 
     fun stop() {
         stopped = true
+        NetflixTitles.onSession = null
+        setMuted(false)
         thread.quit()
         main.post { show(emptyList()) }
     }
@@ -104,12 +128,19 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         val session = playerOnlySession()
         val target = session?.packageName ?: PACKAGE
         readLayout(target == DisneyTitles.PACKAGE)
+        setMuted(session != null && !session.ready)
         val root = if (filterOn || session != null) {
             // The node cache is only refreshed by those batched events.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
             appRoot(target)
         } else {
             null
+        }
+        if (root == null && session != null && !session.ready) {
+            if (SystemClock.uptimeMillis() - session.startedAt >= START_LIMIT_MS) OverlayService.leaveNetflixTitle()
+            else worker.postDelayed(scan, WINDOW_WAIT_MS)
+            showLoading()
+            return
         }
         if (root == null && session != null && !otherAppShowing()) {
             // Netflix is swapping pages: keep the cover, or its next page shows for a moment.
@@ -165,6 +196,8 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         if (session !== lastSession) {
             lastSession = session
             inPlayer = false
+            videoSince = 0L
+            suggestion = null
         }
         return session
     }
@@ -180,8 +213,17 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         (if (disney) DisneyScreenRules.isPlayer(root) else NetflixScreenRules.isPlayer(root))?.let { inPlayer = it }
         val verdict = if (disney) DisneyScreenRules.evaluatePlayerOnly(root, inPlayer, full)
         else NetflixScreenRules.evaluatePlayerOnly(root, inPlayer, session.switching, full, reserve)
+        if (inPlayer && closesOtherFilm(session, root, disney)) return ScreenVerdict(listOf(full))
         if (verdict.allowed) {
             session.blockedSince = 0L
+            if (session.switching) session.ready = true
+            else if (inPlayer && !session.ready) {
+                val loading = (if (disney) DisneyScreenRules.playerState(root) else NetflixScreenRules.playerState(root)).loading
+                if (loading || videoSince == 0L) videoSince = now
+                session.ready = now - videoSince >= VIDEO_STILL_MS || now - session.startedAt >= 2 * START_LIMIT_MS
+                if (!session.ready) return ScreenVerdict(listOf(full))
+                setMuted(false)
+            }
             if (inPlayer || session.switching) session.settled = true
             if (!verdict.sheet) return verdict.screen
             if (verdict.screen.covers != sheetCovers) {
@@ -207,6 +249,60 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             OverlayService.leaveNetflixTitle()
         }
         return verdict.screen
+    }
+
+    /** Lets the credits run, and leaves when a film that the micro-app does not offer has started. */
+    private fun closesOtherFilm(
+        session: NetflixTitles.Session,
+        root: ScreenNode<AccessibilityNodeInfo>,
+        disney: Boolean,
+    ): Boolean {
+        val state = if (disney) DisneyScreenRules.playerState(root) else NetflixScreenRules.playerState(root)
+        if (disney) DisneyScreenRules.suggestion(root)?.let { suggestion = it }
+        if (state.offersOther) session.otherOffered = true
+        val now = SystemClock.uptimeMillis()
+        if (state.credits != null && now - lastLeaveAt >= LEAVE_INTERVAL_MS) {
+            lastLeaveAt = now
+            state.credits.source?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val title = state.title ?: return false
+        val first = session.title ?: title.also { session.title = it }
+        // A series changes its title with every episode, so a new one only counts after such an offer.
+        if (!session.otherOffered || NetflixTitles.plain(title) == NetflixTitles.plain(first) || session.allows(title)) return false
+        Log.i(TAG, "Another film started")
+        OverlayService.leaveNetflixTitle()
+        return true
+    }
+
+    private fun closeOtherFilm() {
+        val session = playerOnlySession() ?: return
+        val name = suggestion ?: return
+        if (session.allows(name)) return
+        Log.i(TAG, "Suggested film closed")
+        showLoading()
+        OverlayService.leaveNetflixTitle()
+    }
+
+    private fun showLoading() {
+        val boxes = NetflixScreenRules.keepCloseButton(
+            listOf(screenBox()), screenBox(), (CLOSE_BUTTON_SIZE_DP * service.resources.displayMetrics.density).toInt(),
+        )
+        main.post { show(boxes) }
+    }
+
+    /** Silences the app's jingle. Remembered on disk, so a FreeKiosk restart cannot leave the tablet mute. */
+    @Synchronized
+    private fun setMuted(mute: Boolean) {
+        if (mute == prefs.getBoolean(MUTED, false)) return
+        if (mute && audio.isStreamMute(AudioManager.STREAM_MUSIC)) return
+        prefs.edit().putBoolean(MUTED, mute).commit()
+        try {
+            audio.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0,
+            )
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Could not change the mute: ${error.message}")
+        }
     }
 
     private fun screenBox(): ScreenBox {
@@ -300,10 +396,12 @@ class NetflixChildFilter(private val service: AccessibilityService) {
             val existing = covers.size
             wanted.drop(existing).forEach { box ->
                 val cover = createCover()
+                showSpinner(cover, box)
                 windowManager.addView(cover, layoutFor(box))
                 covers += cover
             }
             wanted.take(existing).forEachIndexed { index, box ->
+                showSpinner(covers[index], box)
                 windowManager.updateViewLayout(covers[index], layoutFor(box))
             }
             while (covers.size > wanted.size) windowManager.removeViewImmediate(covers.removeAt(covers.lastIndex))
@@ -316,8 +414,17 @@ class NetflixChildFilter(private val service: AccessibilityService) {
         }
     }
 
+    /** Only a cover over the whole screen is a loading screen. */
+    private fun showSpinner(cover: FrameLayout, box: ScreenBox) {
+        val screen = screenBox()
+        val whole = box.right - box.left == screen.right && (box.bottom - box.top) * 2 > screen.bottom
+        cover.getChildAt(0).visibility = if (whole) View.VISIBLE else View.GONE
+    }
+
     /** Swallows taps; a vertical drag still scrolls the Netflix feed behind it. */
-    private fun createCover() = View(service).apply {
+    private fun createCover() = FrameLayout(service).apply {
+        val size = (SPINNER_DP * resources.displayMetrics.density).toInt()
+        addView(ProgressBar(service), FrameLayout.LayoutParams(size, size, Gravity.CENTER))
         setBackgroundColor(Color.BLACK)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         var downY = 0f

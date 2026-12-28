@@ -176,4 +176,19 @@ class NetflixScreenRulesTest {
         assertEquals(false, of(node("playPauseButtonTestTag"), node("PostPlayThreePreviews")))
         assertEquals(true, of(node("playPauseButtonTestTag"), node("PostPlayNextEpisodicSeamless")))
     }
+
+    @Test
+    fun creditsStayOpenAndTheirButtonIsFound() {
+        val credits = node(children = arrayOf(node("playPauseButtonTestTag"), node("PostPlaySeasonRenewal", children = arrayOf(
+            node("WatchCreditsButtonTestTag", click = true),
+        ))))
+        assertEquals(true, NetflixScreenRules.isPlayer(credits))
+        val state = NetflixScreenRules.playerState(credits)
+        assertTrue(state.offersOther)
+        assertEquals("WatchCreditsButtonTestTag", state.credits?.id)
+        assertEquals("Shrek", NetflixScreenRules.playerState(
+            node("playerTopBarTitleTestTag", children = arrayOf(node(text = "Shrek"))),
+        ).title)
+        assertTrue(NetflixScreenRules.playerState(node(children = arrayOf(node("loadingIndicatorTestTag")))).loading)
+    }
 }
