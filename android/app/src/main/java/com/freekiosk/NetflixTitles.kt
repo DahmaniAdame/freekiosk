@@ -25,8 +25,11 @@ object NetflixTitles {
     private const val MAX_PAGE_CHARS = 4_000_000
     private const val POSTER_PX = 256
 
-    /** One launch from the grid. [settled]: the player or profile sheet has been reached. */
-    class Session(val switching: Boolean) {
+    /**
+     * One launch. [settled]: the player or profile sheet has been reached.
+     * [returnTo]: the micro-app that opened the title, null when it was the grid.
+     */
+    class Session(val switching: Boolean, val returnTo: Intent? = null) {
         @Volatile var settled = false
         @Volatile var blockedSince = 0L
     }

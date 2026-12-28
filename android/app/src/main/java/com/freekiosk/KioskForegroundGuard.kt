@@ -313,6 +313,14 @@ object KioskForegroundGuard {
     ) {
         if (!isProtectionActive(service)) return
 
+        // The film closed and uncovered the micro-app that opened it: go back there, do not reopen the film.
+        val session = NetflixTitles.session
+        if (session?.settled == true && packageName == session.returnTo?.`package` &&
+            getTopRunningPackage(service) == packageName) {
+            OverlayService.leaveNetflixTitle()
+            return
+        }
+
         val className = event.className?.toString()
         if (isAllowedForeground(service, packageName, className)) {
             noteAllowedForeground(service, packageName)
