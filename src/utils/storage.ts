@@ -44,6 +44,7 @@ const KEYS = {
   APP_BLOCKING_ENABLED: '@kiosk_app_blocking_enabled',
   NETWORK_BLOCKING_ENABLED: '@kiosk_network_blocking_enabled',
   NETWORK_BLOCK_RULES: '@kiosk_network_block_rules',
+  NETFLIX_CHILD_FILTER: '@kiosk_netflix_child_filter',
   AUTO_LAUNCH: '@kiosk_auto_launch',
   SCREEN_LOCK_COMPAT: '@kiosk_screen_lock_compat',
   DEFAULT_LAUNCHER: '@kiosk_default_launcher',
@@ -350,6 +351,24 @@ export const StorageService = {
     } catch (error) {
       console.error('Error getting network blocking:', error);
       return false;
+    }
+  },
+
+  saveNetflixChildFilter: async (value: boolean): Promise<void> => {
+    try {
+      await AsyncStorage.setItem(KEYS.NETFLIX_CHILD_FILTER, JSON.stringify(value));
+    } catch (error) {
+      console.error('Error saving Netflix child filter:', error);
+    }
+  },
+
+  getNetflixChildFilter: async (): Promise<boolean> => {
+    try {
+      const value = await AsyncStorage.getItem(KEYS.NETFLIX_CHILD_FILTER);
+      return value ? JSON.parse(value) : true;
+    } catch (error) {
+      console.error('Error getting Netflix child filter:', error);
+      return true;
     }
   },
 

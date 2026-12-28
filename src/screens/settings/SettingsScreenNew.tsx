@@ -103,6 +103,7 @@ const SettingsScreenNew: React.FC<SettingsScreenProps> = ({ navigation }) => {
   const [hiddenModeEnabled, setHiddenModeEnabled] = useState<boolean>(false);
   const [appBlockingEnabled, setAppBlockingEnabled] = useState<boolean>(false);
   const [networkBlockingEnabled, setNetworkBlockingEnabled] = useState<boolean>(false);
+  const [netflixChildFilter, setNetflixChildFilter] = useState<boolean>(true);
   const [autoLaunchEnabled, setAutoLaunchEnabled] = useState<boolean>(false);
   const [screenLockCompatEnabled, setScreenLockCompatEnabled] = useState<boolean>(false);
   const [defaultLauncherEnabled, setDefaultLauncherEnabled] = useState<boolean>(false);
@@ -489,6 +490,7 @@ const SettingsScreenNew: React.FC<SettingsScreenProps> = ({ navigation }) => {
     setHiddenModeEnabled(savedHiddenModeEnabled && !savedKioskEnabled);
     setAppBlockingEnabled(savedAppBlockingEnabled);
     setNetworkBlockingEnabled(savedNetworkBlockingEnabled);
+    setNetflixChildFilter(await StorageService.getNetflixChildFilter());
     setAutoLaunchEnabled(savedAutoLaunch ?? false);
     setScreenLockCompatEnabled(savedScreenLockCompat ?? false);
     setDefaultLauncherEnabled(savedDefaultLauncher ?? false);
@@ -1544,6 +1546,7 @@ const SettingsScreenNew: React.FC<SettingsScreenProps> = ({ navigation }) => {
     await StorageService.saveAppBlockingEnabled(appBlockingEnabled);
     await StorageService.saveNetworkBlockingEnabled(networkBlockingEnabled);
     await StorageService.saveNetworkBlockRules(networkBlockRules);
+    await StorageService.saveNetflixChildFilter(netflixChildFilter);
     await StorageService.saveHiddenModeEnabled(hiddenModeEnabled);
     await StorageService.saveOverlayButtonVisible(overlayButtonVisible);
     await StorageService.saveKeepScreenOn(keepScreenOn);
@@ -2277,6 +2280,8 @@ const SettingsScreenNew: React.FC<SettingsScreenProps> = ({ navigation }) => {
             onNetworkBlockingEnabledChange={setNetworkBlockingEnabled}
             networkBlockRules={networkBlockRules}
             onNetworkBlockRulesChange={setNetworkBlockRules}
+            netflixChildFilter={netflixChildFilter}
+            onNetflixChildFilterChange={setNetflixChildFilter}
             allowNotifications={allowNotifications}
             onAllowNotificationsChange={setAllowNotifications}
             allowSystemInfo={allowSystemInfo}

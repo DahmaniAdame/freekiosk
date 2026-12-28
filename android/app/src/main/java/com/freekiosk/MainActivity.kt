@@ -1502,7 +1502,7 @@ class MainActivity : ReactActivity() {
     val adbConfigKeys = arrayOf(
       "lock_package", "url", "pin", "new_pin", "config",
       "kiosk_enabled", "hidden_mode_enabled", "app_blocking_enabled",
-      "network_blocking_enabled", "network_block_rules",
+      "network_blocking_enabled", "network_block_rules", "netflix_child_filter",
       "auto_launch", "auto_start", "screensaver_enabled", "auto_relaunch",
       "test_mode", "back_button_mode", "status_bar", "pin_mode",
       "rest_api_enabled", "rest_api_port", "rest_api_key",
@@ -1636,6 +1636,12 @@ class MainActivity : ReactActivity() {
       editor.putString(
         "@kiosk_network_blocking_enabled",
         intent.getBooleanExtra("network_blocking_enabled", false).toString(),
+      )
+    }
+    if (intent.hasExtra("netflix_child_filter")) {
+      editor.putString(
+        NetflixChildFilter.STORAGE_KEY,
+        intent.getBooleanExtra("netflix_child_filter", false).toString(),
       )
     }
     intent.getStringExtra("network_block_rules")?.let { rulesJson ->
@@ -2058,6 +2064,7 @@ class MainActivity : ReactActivity() {
       "hidden_mode_enabled" to "@kiosk_hidden_mode_enabled",
       "app_blocking_enabled" to "@kiosk_app_blocking_enabled",
       "network_blocking_enabled" to "@kiosk_network_blocking_enabled",
+      "netflix_child_filter" to NetflixChildFilter.STORAGE_KEY,
       "auto_launch" to "@kiosk_auto_launch",
       "auto_relaunch" to "@kiosk_auto_relaunch_app",
       "screensaver_enabled" to "@screensaver_enabled",

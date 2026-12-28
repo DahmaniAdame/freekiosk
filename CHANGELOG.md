@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Netflix Child Filter (Settings > Security, on by default; ADB `--ez netflix_child_filter false` turns it off). While Netflix is open, the accessibility service covers games, clips, trailers and behind-the-scenes extras, the player's Clip button, and the add/edit profile controls, and leaves a blocked page if one opens anyway. Switching profiles still works.
 - Managed apps accept an optional `iconDataUri` (a `data:image/png;base64,...` PNG). When set, the home grid shows it instead of the package or micro-app icon, so every tile can use one custom icon style. Set it through `@kiosk_managed_apps` with `POST /api/settings`; other URI types are ignored.
 - ADB configuration accepts `--es new_pin`, which changes the FreeKiosk PIN once the current `pin` authenticates.
 

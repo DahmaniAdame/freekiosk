@@ -51,6 +51,9 @@ interface SecurityTabProps {
   onNetworkBlockingEnabledChange: (value: boolean) => void;
   networkBlockRules: NetworkBlockRule[];
   onNetworkBlockRulesChange: (rules: NetworkBlockRule[]) => void;
+
+  netflixChildFilter: boolean;
+  onNetflixChildFilterChange: (value: boolean) => void;
   
   // Notifications (NFC support)
   allowNotifications: boolean;
@@ -149,6 +152,8 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
   onNetworkBlockingEnabledChange,
   networkBlockRules,
   onNetworkBlockRulesChange,
+  netflixChildFilter,
+  onNetflixChildFilterChange,
   allowNotifications,
   onAllowNotificationsChange,
   allowSystemInfo,
@@ -333,6 +338,15 @@ const SecurityTab: React.FC<SecurityTabProps> = ({
           rules={networkBlockRules}
           onRulesChange={onNetworkBlockRulesChange}
           isDeviceOwner={isDeviceOwner}
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Netflix" icon="shield-lock">
+        <SettingsSwitch
+          label="Netflix Child Filter"
+          hint="Hides clips, games, trailers and behind-the-scenes extras, and adding or editing profiles. Switching profiles still works. Needs the FreeKiosk accessibility service."
+          value={netflixChildFilter}
+          onValueChange={onNetflixChildFilterChange}
         />
       </SettingsSection>
       

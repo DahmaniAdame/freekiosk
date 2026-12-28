@@ -55,6 +55,7 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 class FreeKioskAccessibilityService : AccessibilityService() {
 
+    private var netflixChildFilter: NetflixChildFilter? = null
     private var wafTopEdgeShield: View? = null
     private var wafBottomEdgeShield: View? = null
     private var wafLeftEdgeShield: View? = null
@@ -666,7 +667,10 @@ class FreeKioskAccessibilityService : AccessibilityService() {
         // Route those events through the kiosk guard before the child app receives them.
         try {
             serviceInfo = serviceInfo.apply {
-                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
+                    // NetflixChildFilter needs the view tags of whichever window Netflix owns.
+                    AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
         } catch (e: Exception) {
             Log.w(TAG, "Could not enable navigation key filtering: ${e.message}")
@@ -685,6 +689,8 @@ class FreeKioskAccessibilityService : AccessibilityService() {
         }
         
         Log.i(TAG, "FreeKiosk Accessibility Service connected (API ${Build.VERSION.SDK_INT})")
+        netflixChildFilter?.stop()
+        netflixChildFilter = NetflixChildFilter(this)
         getActualTopPackage()?.let { BlockedAppGuard.rejectIfBlocked(this, it) }
         // Accessibility is often the first FreeKiosk component rebound after an in-place APK
         // update. If Android kept an allowed child Activity visible, restore its overlay
@@ -719,6 +725,7 @@ class FreeKioskAccessibilityService : AccessibilityService() {
         // immediately on anything that isn't a window switch. setForegroundPackage()
         // itself no-ops when the package is unchanged, so updateOverlays() only runs on
         // an actual app change.
+        if (event != null) netflixChildFilter?.onEvent(event)
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         updateWafEdgeShields()
         val eventPackage = event.packageName?.toString()
@@ -755,6 +762,8 @@ class FreeKioskAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         wafEdgeHandler.removeCallbacks(wafEdgeReconcile)
         removeWafEdgeShields()
+        netflixChildFilter?.stop()
+        netflixChildFilter = null
         super.onDestroy()
         instance = null
         Log.i(TAG, "FreeKiosk Accessibility Service disconnected")
