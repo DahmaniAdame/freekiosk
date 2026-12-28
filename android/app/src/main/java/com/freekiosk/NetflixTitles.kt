@@ -28,8 +28,13 @@ object NetflixTitles {
     /**
      * One launch. [settled]: the player or profile sheet has been reached.
      * [returnTo]: the micro-app that opened the title, null when it was the grid.
+     * [packageName]: the app that plays it, Netflix or Disney+.
      */
-    class Session(val switching: Boolean, val returnTo: Intent? = null) {
+    class Session(
+        val switching: Boolean,
+        val returnTo: Intent? = null,
+        val packageName: String = NetflixChildFilter.PACKAGE,
+    ) {
         @Volatile var settled = false
         @Volatile var blockedSince = 0L
     }

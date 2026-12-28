@@ -213,23 +213,28 @@ class OverlayService : Service() {
         }
 
         /** Opens an approved title for the micro-app on screen, and only for that. */
-        fun openNetflixTitle(context: Context, titleId: String): Boolean {
+        fun openNetflixTitle(context: Context, titleId: String): Boolean =
+            titleId != NetflixTitles.PROFILES_ID && NetflixTitles.isTile(NetflixChildFilter.PACKAGE, titleId) &&
+                openTitle(context, NetflixTitles.launchIntent(titleId), NetflixChildFilter.PACKAGE)
+
+        fun openDisneyTitle(context: Context, titleId: String): Boolean =
+            DisneyTitles.isTitle(titleId) &&
+                openTitle(context, DisneyTitles.launchIntent(titleId), DisneyTitles.PACKAGE)
+
+        private fun openTitle(context: Context, title: Intent, player: String): Boolean {
             val service = instance ?: return false
             val host = service.lockedPackage ?: return false
-            if (titleId == NetflixTitles.PROFILES_ID ||
-                !NetflixTitles.isTile(NetflixChildFilter.PACKAGE, titleId) ||
-                !MicroAppCatalog.isHostPackage(host) ||
-                NetflixChildFilter.PACKAGE !in KioskForegroundGuard.getUserFacingPackages(context) ||
+            if (!MicroAppCatalog.isHostPackage(host) ||
+                player !in KioskForegroundGuard.getUserFacingPackages(context) ||
                 !KioskForegroundGuard.canRelaunchActiveExternalPackage(context, host)) return false
             val returnTo = KioskForegroundGuard.getRelaunchIntent(context, host) ?: return false
-            KioskForegroundGuard.restoreConfiguredChildAppVisibility(context, NetflixChildFilter.PACKAGE)
+            KioskForegroundGuard.restoreConfiguredChildAppVisibility(context, player)
             // Like a grid tap: the allowlist holds only the apps opened so far.
             val policy = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             val admin = ComponentName(context, DeviceAdminReceiver::class.java)
             val allowed = policy.getLockTaskPackages(admin)
-            if (NetflixChildFilter.PACKAGE !in allowed) policy.setLockTaskPackages(admin, allowed + NetflixChildFilter.PACKAGE)
-            val title = NetflixTitles.launchIntent(titleId)
-            return service.switchChild(title, NetflixTitles.Session(false, returnTo), Intent.FLAG_ACTIVITY_CLEAR_TASK) ||
+            if (player !in allowed) policy.setLockTaskPackages(admin, allowed + player)
+            return service.switchChild(title, NetflixTitles.Session(false, returnTo, player), Intent.FLAG_ACTIVITY_CLEAR_TASK) ||
                 service.switchChild(returnTo, null).let { false }
         }
 
@@ -1696,8 +1701,9 @@ class OverlayService : Service() {
     }
 
     private fun leaveNetflixTitle() {
-        if (lockedPackage != NetflixChildFilter.PACKAGE) return
-        val returnTo = NetflixTitles.session?.returnTo
+        val session = NetflixTitles.session
+        if (lockedPackage != (session?.packageName ?: NetflixChildFilter.PACKAGE)) return
+        val returnTo = session?.returnTo
         if (returnTo == null || !switchChild(returnTo, null)) closeCurrentAppAndReturnHome()
     }
 
@@ -2168,7 +2174,7 @@ class OverlayService : Service() {
         // lock task is already active. Any uncertainty fails closed to FreeKiosk home.
         val targetPackage = lockedPackage
         // The film was closed: go back instead of starting it again.
-        if (targetPackage == NetflixChildFilter.PACKAGE && NetflixTitles.session?.settled == true) {
+        if (targetPackage == NetflixTitles.session?.packageName && NetflixTitles.session?.settled == true) {
             leaveNetflixTitle()
             return
         }
