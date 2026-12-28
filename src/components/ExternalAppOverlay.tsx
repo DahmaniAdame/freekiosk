@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, useWindowDimensions, Dimensions } from 'react-native';
 import StatusBar from './StatusBar';
+import HomeClock from './HomeClock';
 import AppLauncherModule from '../utils/AppLauncherModule';
 import { ManagedApp, getManagedAppKey, getCustomIcon } from '../types/managedApps';
 import { AppGroup } from '../types/appGroups';
@@ -449,6 +450,7 @@ const ExternalAppOverlay: React.FC<ExternalAppOverlayProps> = ({
           />
           <Text style={styles.multiAppTitle}>FreeKiosk</Text>
         </View>
+        <HomeClock />
         {activeGroup && (
           <View style={styles.nestedHeader}>
             <TouchableOpacity
