@@ -16,8 +16,8 @@ object DisneyTitles {
 
 /**
  * Hides everything in Disney+ except the player, the profile picker and the profile PIN prompt.
- * Written for Disney+ 26.23.1: the picker and PIN prompt were read from the live screen, the
- * player and end-screen ids only from the app's layout files.
+ * Ids read from the live screens of Disney+ 26.13.0 (player, film end) and 26.23.1 (player,
+ * picker, PIN prompt); the upNextLite and overlay ids only come from the layout files.
  */
 object DisneyScreenRules {
     private val player = setOf("playbackRootView", "playbackRoot")
@@ -37,7 +37,7 @@ object DisneyScreenRules {
     fun <T> isPlayer(root: ScreenNode<T>): Boolean? {
         val ids = root.all().map { it.id }.toSet()
         return when {
-            "mainActivityRoot" in ids || ids.any(::isEndScreen) -> false
+            "mainActivityContent" in ids || ids.any(::isEndScreen) -> false
             ids.any { it in player } -> true
             else -> null
         }
