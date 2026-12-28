@@ -70,11 +70,14 @@ object NetflixScreenRules {
     private val headerButton = Regex("^View and manage (downloads|notifications)")
     private val leaveButton = Regex("^(Navigate up|Cancel)$", RegexOption.IGNORE_CASE)
 
-    /** True on the player, false on a page to browse, null when it shows neither (loading, or a menu over the player). */
+    /** Netflix's suggestions after a film, shown inside the player. The next episode of a series is fine. */
+    private fun isEndScreen(id: String) = id.startsWith("PostPlay") && "Episod" !in id
+
+    /** True on the player, false on a page to browse or the suggestions after a film, null when it shows neither (loading, or a menu over the player). */
     fun <T> isPlayer(root: ScreenNode<T>): Boolean? {
         val nodes = root.all().toList()
         return when {
-            nodes.any { it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
+            nodes.any { isEndScreen(it.id) || it.id.startsWith("tab_bar_item_") || it.id.startsWith("Pinot") ||
                 it.id == "lolomo_scrollable_column" || it.description == "My List" || it.description == "More Like This" } -> false
             nodes.any { it.id == "playerTappableContainerTestTag" || it.id == "playPauseButtonTestTag" || it.description == "Video Player" } -> true
             else -> null

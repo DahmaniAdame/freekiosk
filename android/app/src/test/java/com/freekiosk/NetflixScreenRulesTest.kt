@@ -173,5 +173,7 @@ class NetflixScreenRulesTest {
         assertEquals(true, of(node("playerTappableContainerTestTag")))
         assertEquals(false, of(node("playerTappableContainerTestTag"), node("tab_bar_item_Home")))
         assertEquals(null, of(node(text = "Loading")))
+        assertEquals(false, of(node("playPauseButtonTestTag"), node("PostPlayThreePreviews")))
+        assertEquals(true, of(node("playPauseButtonTestTag"), node("PostPlayNextEpisodicSeamless")))
     }
 }
