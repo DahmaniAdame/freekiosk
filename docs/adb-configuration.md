@@ -164,6 +164,7 @@ Each app in the array supports these fields:
 | `--es test_mode "false"` | String | `"true"` | `"false"` = production (sets `back_button_mode` to `immediate`). `"true"` = testing (sets `back_button_mode` to `test`). Shortcut for `back_button_mode` |
 | `--es back_button_mode "immediate"` | String | `"test"` | Behavior when returning to FreeKiosk via Android back button: `"test"` (stay on FreeKiosk, back button allowed), `"timer"` (countdown then relaunch app), `"immediate"` (instantly relaunch app). If `test_mode` is also set, `back_button_mode` takes priority |
 | `--es status_bar "true"` | String | - | Show custom status bar |
+| `--ez netflix_child_filter false` | Boolean | `true` | Netflix Child Filter: hides games, clips, trailers and behind-the-scenes extras, and adding or editing profiles |
 
 ### Password Options
 

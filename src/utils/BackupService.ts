@@ -26,6 +26,7 @@ const BACKUP_KEYS = [
   '@kiosk_app_blocking_enabled',
   '@kiosk_network_blocking_enabled',
   '@kiosk_network_block_rules',
+  '@kiosk_netflix_child_filter',
   '@kiosk_auto_launch',
   '@screensaver_enabled',
   '@screensaver_inactivity_enabled',

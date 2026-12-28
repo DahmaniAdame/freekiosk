@@ -1,0 +1,151 @@
+package com.freekiosk
+
+data class ScreenBox(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val isEmpty get() = right <= left || bottom <= top
+}
+
+/** One visible node of Netflix's screen; [source] is the live node, absent in tests. */
+class ScreenNode<T>(
+    val id: String,
+    val text: String,
+    val description: String,
+    val bounds: ScreenBox,
+    val clickable: Boolean = false,
+    val selected: Boolean = false,
+    val children: List<ScreenNode<T>> = emptyList(),
+    val source: T? = null,
+) {
+    fun all(): Sequence<ScreenNode<T>> = sequence {
+        yield(this@ScreenNode)
+        children.forEach { yieldAll(it.all()) }
+    }
+
+    fun label(): String = text.ifBlank { description }.trim()
+}
+
+/** [covers] are hidden and untouchable. [leave] means the page itself is blocked: click [exit], else Back. */
+class ScreenVerdict<T>(
+    val covers: List<ScreenBox>,
+    val leave: Boolean = false,
+    val exit: ScreenNode<T>? = null,
+    val scroller: ScreenNode<T>? = null,
+)
+
+/**
+ * Decides which parts of Netflix a child must not reach: clips, games, trailers/behind the scenes,
+ * and profile management. Choosing another profile stays possible.
+ *
+ * Netflix's Compose test tags are matched first because they do not depend on the language.
+ * shortcut: labels without a tag are matched in English only, add translations if a profile uses another language.
+ */
+object NetflixScreenRules {
+    private val gameEntity = Regex(":Game(:|$)")
+    private val blockedNavigation =
+        Regex("^(tab_bar_item|content_bar_chip|content_bar_item)_(Games?|Clips?)$", RegexOption.IGNORE_CASE)
+    private val clipsTab = Regex("^tab_bar_item_Clips?$", RegexOption.IGNORE_CASE)
+    private val profileManagement =
+        Regex("^(promo_profile_gate_(add|edit|done)_profile|(add|edit|manage)_profiles?)$")
+    private val gameAction = Regex("^(Get|Play|Install|Open) Game$", RegexOption.IGNORE_CASE)
+    private val extrasTab = Regex("^(Trailers|Trailers & More|Trailers & Extras|Games)$", RegexOption.IGNORE_CASE)
+    private val behindTheScenes =
+        Regex("behind[ -]the[ -]scenes|\\bthe making of\\b", RegexOption.IGNORE_CASE)
+    private val blockedRowTitle =
+        Regex("behind[ -]the[ -]scenes|^trailers\\b|mobile games|^games\\b|\\bclips\\b", RegexOption.IGNORE_CASE)
+    private val editProfileTitle = Regex("^(Add|Edit|Manage) Profiles?$", RegexOption.IGNORE_CASE)
+    private val addProfileTile = Regex("^Add( Profile)?$", RegexOption.IGNORE_CASE)
+    private val behindTheScenesPlayer = Regex("^(Play|Resume) .*(behind[ -]the[ -]scenes|the making of)", RegexOption.IGNORE_CASE)
+    // The player's clip maker: "Moments" is the button's description, "Clip" its visible label.
+    private val clipButton = Regex("^(Moments|Clip)$", RegexOption.IGNORE_CASE)
+    // A title, not a synopsis that happens to mention filming.
+    private const val MAX_TITLE_LENGTH = 80
+    private val headerButton = Regex("^View and manage (downloads|notifications)")
+    private val leaveButton = Regex("^(Navigate up|Cancel)$", RegexOption.IGNORE_CASE)
+
+    fun <T> evaluate(root: ScreenNode<T>, bottomReserve: Int): ScreenVerdict<T> {
+        val nodes = root.all().toList()
+        // Home and My Netflix tag their list; search results are recognised by the rows inside.
+        val feed = nodes.firstOrNull { it.id == "lolomo_scrollable_column" }
+            ?: nodes.firstOrNull { node -> node.children.any { it.id.startsWith("PinotCarouselSection") } }
+
+        if (nodes.any { clipsTab.matches(it.id) && it.selected }) {
+            return ScreenVerdict(
+                listOf(root.bounds), true, nodes.firstOrNull { it.id == "tab_bar_item_Home" && it.clickable },
+            )
+        }
+        if (feed == null && isBlockedPage(nodes)) {
+            return ScreenVerdict(
+                listOf(root.bounds), true,
+                nodes.firstOrNull { it.clickable && leaveButton.matches(it.description.trim()) },
+            )
+        }
+
+        // The menu, tab bar and FreeKiosk's own close button must stay usable above a covered row.
+        val tabBarTop = nodes.filter { it.id.startsWith("tab_bar_item_") }.minOfOrNull { it.bounds.top }
+        val floor = minOf(tabBarTop ?: Int.MAX_VALUE, root.bounds.bottom - bottomReserve)
+        val ceiling = nodes.filter { it.id == "content_bar_lazy_row" || headerButton.containsMatchIn(it.description) }
+            .maxOfOrNull { it.bounds.bottom } ?: root.bounds.top
+        fun clip(box: ScreenBox) =
+            box.copy(top = maxOf(box.top, ceiling), bottom = minOf(box.bottom, floor))
+
+        val covers = mutableListOf<ScreenBox>()
+        nodes.filter { blockedNavigation.matches(it.id) || profileManagement.matches(it.id) }
+            .mapTo(covers) { it.bounds }
+
+        // The in-app profile sheet has no tag on its Add tile.
+        if (nodes.any { it.id == "current_profile" || it.id == "other_profile" }) {
+            nodes.filter { addProfileTile.matches(it.label()) }.mapTo(covers) { it.bounds }
+        }
+        nodes.filter { it.clickable && editProfileTitle.matches(it.label()) }.mapTo(covers) { it.bounds }
+
+        val rows = feed?.children.orEmpty()
+        val blockedRows = rows.map(::isBlockedRow).toMutableList()
+        rows.forEachIndexed { index, row ->
+            if (blockedRows[index] || !isRowTitle(row)) return@forEachIndexed
+            val titleBlocked = row.all().any { blockedRowTitle.containsMatchIn(it.text) }
+            if (titleBlocked && index + 1 < rows.size) blockedRows[index + 1] = true
+            blockedRows[index] = titleBlocked || blockedRows.getOrElse(index + 1) { false }
+        }
+        rows.filterIndexed { index, _ -> blockedRows[index] }.mapTo(covers) { clip(it.bounds) }
+
+        // Search results, grids and collections list tiles outside the home feed.
+        val rowNodes = rows.filterIndexed { index, _ -> blockedRows[index] }.flatMap { it.all() }.toSet()
+        nodes.filter {
+            it !in rowNodes &&
+                (gameEntity.containsMatchIn(it.id) ||
+                    (it.label().length <= MAX_TITLE_LENGTH && behindTheScenes.containsMatchIn(it.label())))
+        }.mapTo(covers) { clip(it.bounds) }
+        nodes.filter { clipButton.matches(it.label()) }.mapTo(covers) { it.bounds }
+
+        nodes.filter { extrasTab.matches(it.description.trim()) && (it.clickable || it.selected) }.forEach { tab ->
+            covers += clip(tab.bounds)
+            if (tab.selected) {
+                covers += clip(
+                    ScreenBox(root.bounds.left, tab.bounds.bottom, root.bounds.right, root.bounds.bottom),
+                )
+            }
+        }
+        return ScreenVerdict(covers.filterNot { it.isEmpty }.distinct(), scroller = feed)
+    }
+
+    private fun <T> isBlockedPage(nodes: List<ScreenNode<T>>): Boolean =
+        nodes.any {
+            it.id == "promo_profile_gate_done_profile" ||
+                it.description.startsWith("Featured game ") ||
+                (it.clickable && behindTheScenesPlayer.containsMatchIn(it.description)) ||
+                (it.clickable && gameAction.matches(it.label()))
+        } ||
+            // Netflix's profile form: its toolbar title plus a Cancel or Back button.
+            (nodes.any { !it.clickable && editProfileTitle.matches(it.text.trim()) } &&
+                nodes.any { it.clickable && leaveButton.matches(it.description.trim()) } &&
+                nodes.none { it.id.startsWith("promo_profile_gate") || it.id == "other_profile" })
+
+    private fun <T> isRowTitle(row: ScreenNode<T>): Boolean =
+        row.all().none { it.id.startsWith("PinotUIEntity") } && row.all().any { it.text.isNotBlank() }
+
+    private fun <T> isBlockedRow(row: ScreenNode<T>): Boolean = row.all().any {
+        gameEntity.containsMatchIn(it.id) ||
+            it.id.contains("TrailersSection") ||
+            it.id.contains("MobileFeed") ||
+            gameAction.matches(it.text.trim())
+    }
+}
