@@ -191,6 +191,19 @@ rect(g,5,9,6,12,K); rect(g,14,9,15,12,K); g[(5,9)]=g[(14,9)]=W
 rect(g,9,13,11,13,rgb('#4a4fa0')); g[(10,14)]=rgb('#4a4fa0')
 rect(g,6,15,14,15,K); rect(g,7,16,13,16,K); rect(g,8,17,12,17,rgb('#e06a55')); rect(g,9,18,11,18,rgb('#e06a55'))
 icons['feelings-faces']=place(tile(rgb('#4a88ba'),rgb('#2c5a80')),g)
+# Fireworks: gold and pink burst with a white core, 21 x 21
+g={}; Y,P,O=rgb('#ffd93b'),rgb('#ff6fae'),rgb('#ff9a3c')
+for i in range(3,11):                                   # eight rays, tips in pink
+    c=O if i<5 else Y if i<9 else P
+    for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)): g[(10+dx*i,10+dy*i)]=c
+    if i<9:
+        c=O if i<4 else Y if i<7 else P
+        for dx,dy in ((1,1),(1,-1),(-1,1),(-1,-1)): g[(10+dx*i,10+dy*i)]=c
+for a,b in ((4,8),(8,4)):                               # sparks between the rays
+    for sx in (1,-1):
+        for sy in (1,-1): g[(10+sx*a,10+sy*b)]=rgb('#7fd6ff')
+rect(g,9,8,11,12,W); rect(g,8,9,12,11,W)
+icons['fireworks']=place(tile(rgb('#1b2250'),rgb('#0c1030')),g)
 out=sys.argv[1]
 for k,px in icons.items(): save(px,f'{out}/{k}.png')
 # contact sheet for review
